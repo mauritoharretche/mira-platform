@@ -1,5 +1,6 @@
 """Browser lifecycle belongs exclusively to the native isolated Django runner."""
 import json
+from uuid import uuid4
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta
 from io import StringIO
@@ -62,12 +63,13 @@ _BROWSER_CASES = {
     "procurement.spec.ts": frozenset({"procurement-journey"}),
     "measured.spec.ts": frozenset({"measured-journey"}),
     "pos.spec.ts": frozenset({"pos-journey", "pos-lost"}),
+    "cash.spec.ts": frozenset({"cash-journey", "cash-lost"}),
 }
 _FAILED_RESULT_STATES = frozenset({"failed", "timedOut", "interrupted"})
 _TEST_OUTCOMES = frozenset({"expected", "unexpected", "flaky", "skipped"})
 _GLOBAL_LOGIN_LIMIT = 30
 _GLOBAL_LOGIN_WINDOW = timedelta(seconds=60)
-_LOGIN_RESERVATIONS_PER_PROJECT = 22
+_LOGIN_RESERVATIONS_PER_PROJECT = 24
 
 
 def _login_capacity(window, now):
@@ -582,7 +584,7 @@ class OperatorBrowserTests(LiveServerTestCase):
         from django.contrib.auth.models import Permission
         for project in ("desktop", "mobile"):
             for scenario in ("journey", "csrf", "denied", "revoked", "duplicate", "lost-creation", "lost-receipt", "expired",
-                             "catalog-journey", "catalog-readonly", "catalog-revoked", "catalog-stale", "catalog-lost-category", "catalog-lost-change", "catalog-variants", "catalog-variants-lost", "catalog-price", "catalog-price-lost", "procurement-journey", "measured-journey", "pos-journey", "pos-lost"):
+                             "catalog-journey", "catalog-readonly", "catalog-revoked", "catalog-stale", "catalog-lost-category", "catalog-lost-change", "catalog-variants", "catalog-variants-lost", "catalog-price", "catalog-price-lost", "procurement-journey", "measured-journey", "pos-journey", "pos-lost", "cash-journey", "cash-lost"):
                 username = f"fictional-{project}-{scenario}"
                 user = get_user_model()(username=username)
                 validate_password(password, user=user)
@@ -600,7 +602,7 @@ class OperatorBrowserTests(LiveServerTestCase):
                                        "catalog.view_variant_price_history")
                     if scenario == "catalog-price":
                         permissions = (*permissions, "catalog.set_variant_measurement_spec", "catalog.view_variantmeasurementspec")
-                    if scenario in ("procurement-journey", "measured-journey", "pos-journey", "pos-lost"):
+                    if scenario in ("procurement-journey", "measured-journey", "pos-journey", "pos-lost", "cash-journey", "cash-lost"):
                         permissions = (*permissions, "procurement.view_supplier", "procurement.manage_supplier",
                                        "procurement.view_purchaseorder", "procurement.create_purchase_order",
                                        "procurement.edit_purchase_order", "procurement.confirm_purchase_order",
@@ -617,8 +619,12 @@ class OperatorBrowserTests(LiveServerTestCase):
                     if scenario == "catalog-readonly":
                         permissions = ("catalog.view_product", "catalog.view_variant", "catalog.view_category")
                     if scenario in ("pos-journey", "pos-lost"):
-                        permissions = ("pos.discover_products", "pos.quote_sale", "pos.confirm_sale")
+                        permissions = ("pos.discover_products", "pos.quote_sale", "pos.confirm_sale", "pos.confirm_legacy_unsettled")
                         if scenario == "pos-journey": permissions = (*permissions,"pos.read_sale","pos.list_sales")
+                    if scenario in ("cash-journey", "cash-lost"):
+                        permissions = ("pos.discover_products", "pos.quote_sale", "pos.read_cash_session", "pos.open_cash_session", "pos.settle_sale", "pos.recover_financial_operation")
+                        if scenario == "cash-journey":
+                            permissions = (*permissions, "pos.read_sale", "pos.list_sales", "pos.move_cash", "pos.return_sale", "pos.count_cash", "pos.close_cash_session", "pos.read_financial_history")
                     for permission in permissions:
                         app, code = permission.split(".")
                         user.user_permissions.add(Permission.objects.get(content_type__app_label=app, codename=code))
@@ -665,6 +671,18 @@ class OperatorBrowserTests(LiveServerTestCase):
             pos_variants.extend(prepared)
         fixture_count = Product.objects.count()
         self.assertEqual(fixture_count, 126)
+        from pos import financial as cash_application
+        cash_variants, cash_categories, cash_registers, cash_fixture_actors = [], [], {}, {}
+        for project in ("desktop", "mobile"):
+            for scenario in ("cash-journey", "cash-lost"):
+                prefix=f"CASH-{project}-{scenario}"
+                preparer, category, location, prepared = prepare_catalog_stock(prefix=prefix)
+                cash_variants.extend(prepared);cash_categories.append(category.pk)
+                registered=cash_application.save_register(principal=preparer,operation_id=uuid4(),code=prefix,name="Fictional assigned register",assigned_actor_id=str(accounts[f"fictional-{project}-{scenario}"]),active=True)
+                cash_registers[project,scenario]=registered['register']['id']
+                cash_fixture_actors[registered['register']['id']]=str(preparer.pk)
+        fixture_count = Product.objects.count()
+        self.assertEqual(fixture_count, 134)
         # No PostgreSQL/Django secret is passed to Next or Playwright.
         env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR", "PLAYWRIGHT_BROWSERS_PATH") if key in os.environ}
         env.update(MIRA_API_BASE_URL=self.live_server_url.replace("localhost", "127.0.0.1"), NEXT_TELEMETRY_DISABLED="1",
@@ -796,14 +814,17 @@ class OperatorBrowserTests(LiveServerTestCase):
         self.assertEqual(Product.objects.count(), fixture_count + 12)
         self.assertEqual(Variant.objects.count(), fixture_count + 22)
         self.assertEqual(CatalogAuditEntry.objects.count(), 16)
-        self.assertEqual(StockPosition.objects.count(), 18)
-        self.assertEqual(StockMovement.objects.count(), 40)
-        self.assertEqual(InventoryMovementAuditEntry.objects.count(), 40)
+        self.assertEqual(StockPosition.objects.count(), 26)
+        self.assertEqual(StockPosition.objects.exclude(variant_id__in=[v.pk for v in cash_variants]).count(),18)
+        self.assertEqual(StockMovement.objects.count(), 56)
+        self.assertEqual(StockMovement.objects.exclude(position__variant_id__in=[v.pk for v in cash_variants]).count(),40)
+        self.assertEqual(InventoryMovementAuditEntry.objects.count(), 56)
+        self.assertEqual(InventoryMovementAuditEntry.objects.exclude(variant_id__in=[v.pk for v in cash_variants]).count(),40)
         for variant in legacy_variants:
             audit = CatalogAuditEntry.objects.get(variant_id=variant.pk)
             owner = variant.sku.removeprefix("FICTIONAL-")
             self.assertEqual(audit.actor_id, str(accounts["fictional-" + owner]))
-        for position in StockPosition.objects.exclude(variant_id__in=[variant.pk for variant in procurement_variants + measured_variants + pos_variants]):
+        for position in StockPosition.objects.exclude(variant_id__in=[variant.pk for variant in procurement_variants + measured_variants + pos_variants + cash_variants]):
             movements = list(StockMovement.objects.filter(position=position).order_by("sequence"))
             audits = [InventoryMovementAuditEntry.objects.get(movement_id=item.pk) for item in movements]
             actor = CatalogAuditEntry.objects.get(variant_id=position.variant_id).actor_id if CatalogAuditEntry.objects.filter(variant_id=position.variant_id).exists() else None
@@ -819,7 +840,8 @@ class OperatorBrowserTests(LiveServerTestCase):
                 self.assertEqual((audit.actor_id, audit.sequence, audit.quantity_after), (actor, movement.sequence, movement.quantity_after))
         print("BROWSER_PERSISTENCE_PASS: 10 creations, 8 positions, 10 movements/audits; confirmed adjustments and lost responses reconciled", flush=True)
 
-        self.assertEqual(Category.objects.count(), 10)
+        self.assertEqual(Category.objects.count(), 14)
+        self.assertEqual(Category.objects.exclude(pk__in=cash_categories).count(),10)
         self.assertEqual(CatalogChangeAuditEntry.objects.count(), 22)
         for project in ("desktop", "mobile"):
             actor = str(accounts[f"fictional-{project}-catalog-journey"])
@@ -873,8 +895,10 @@ class OperatorBrowserTests(LiveServerTestCase):
                 self.assertFalse(VariantMeasurementSpec.objects.filter(variant_id=variant.pk).exists())
         print("VARIANT_BROWSER_PERSISTENCE_PASS: 4 additions/audits; only explicit receipts, no price or measurement", flush=True)
 
-        self.assertEqual(VariantPriceRevision.objects.count(), 12)
-        self.assertEqual(CatalogPriceAuditEntry.objects.count(), 12)
+        self.assertEqual(VariantPriceRevision.objects.count(), 20)
+        self.assertEqual(VariantPriceRevision.objects.exclude(variant_id__in=[v.pk for v in cash_variants]).count(),12)
+        self.assertEqual(CatalogPriceAuditEntry.objects.count(), 20)
+        self.assertEqual(CatalogPriceAuditEntry.objects.exclude(variant_id__in=[v.pk for v in cash_variants]).count(),12)
         for project in ("desktop", "mobile"):
             for scenario, amounts in (("catalog-price", ["12.30", "14.50"]), ("catalog-price-lost", ["19.90"])):
                 product = fixture_products[project, scenario]
@@ -889,8 +913,10 @@ class OperatorBrowserTests(LiveServerTestCase):
                 self.assertEqual([item.sequence for item in revisions], list(range(1, len(revisions) + 1)))
         print("PRICE_BROWSER_PERSISTENCE_PASS: 6 revisions/audits; no-op, conflict and lost response did not duplicate writes", flush=True)
         from catalog.models import VariantMeasurementSpec
-        self.assertEqual(VariantMeasurementSpec.objects.count(), 6)
-        self.assertEqual(CatalogMeasurementAuditEntry.objects.count(), 8)
+        self.assertEqual(VariantMeasurementSpec.objects.count(), 14)
+        self.assertEqual(VariantMeasurementSpec.objects.exclude(variant_id__in=[v.pk for v in cash_variants]).count(),6)
+        self.assertEqual(CatalogMeasurementAuditEntry.objects.count(), 16)
+        self.assertEqual(CatalogMeasurementAuditEntry.objects.exclude(variant_id__in=[v.pk for v in cash_variants]).count(),8)
         for project in ("desktop", "mobile"):
             product = fixture_products[project, "catalog-price"]
             variant = product.variants.get(sku=f"CATALOG-FIXTURE-{project}-catalog-price")
@@ -907,7 +933,7 @@ class OperatorBrowserTests(LiveServerTestCase):
 
         self.assertEqual((Supplier.objects.count(), PurchaseOrder.objects.count(), GoodsReceipt.objects.count()), (4, 4, 8))
         self.assertEqual((ReceiptLine.objects.count(), ProcurementEvent.objects.count(), ProcurementAuditEntry.objects.count()), (12, 20, 20))
-        self.assertEqual((StockLocation.objects.count(), StockLot.objects.count(), ReceiptAllocation.objects.count()), (6, 8, 8))
+        self.assertEqual((StockLocation.objects.count(), StockLot.objects.count(), ReceiptAllocation.objects.count()), (10, 18, 8))
         self.assertEqual(StockLotEvent.objects.count(), InventoryLotAuditEntry.objects.count())
         for project in ("desktop", "mobile"):
             actor = str(accounts[f"fictional-{project}-procurement-journey"])
@@ -938,8 +964,10 @@ class OperatorBrowserTests(LiveServerTestCase):
                 else:
                     self.assertFalse(allocations.exists())
         print("PROCUREMENT_BROWSER_PERSISTENCE_PASS: 2 orders, 4 receipts, 8 receipt lines and stock movements; Procurement and Inventory Audit reconciled", flush=True)
-        self.assertEqual(StockReservation.objects.count(), 12)
-        self.assertEqual(ReservationAllocation.objects.count(), 14)
+        self.assertEqual(StockReservation.objects.count(), 16)
+        self.assertEqual(StockReservation.objects.exclude(source="POS-02").count(),12)
+        self.assertEqual(ReservationAllocation.objects.count(), 20)
+        self.assertEqual(ReservationAllocation.objects.exclude(reservation__source="POS-02").count(),14)
         self.assertEqual(ReservationEvent.objects.count(), ReservationAuditEntry.objects.count())
         for project in ("desktop", "mobile"):
             actor = str(accounts[f"fictional-{project}-procurement-journey"])
@@ -986,11 +1014,14 @@ class OperatorBrowserTests(LiveServerTestCase):
 
         from pos.models import Sale, SaleLine
         from audit.models import PosAuditEntry
-        self.assertEqual(Sale.objects.count(),4)
-        self.assertEqual(SaleLine.objects.count(),6)
-        self.assertEqual(PosAuditEntry.objects.filter(action="pos.committed").count(),4)
-        self.assertEqual(PosAuditEntry.objects.filter(action="pos.quoted").count(),6)
-        self.assertEqual(PosAuditEntry.objects.count(),10)
+        self.assertEqual(Sale.objects.count(),8)
+        self.assertEqual(Sale.objects.filter(state="COMMITTED_UNSETTLED").count(),4)
+        self.assertEqual(SaleLine.objects.count(),12)
+        self.assertEqual(SaleLine.objects.filter(sale__state="COMMITTED_UNSETTLED").count(),6)
+        self.assertEqual(PosAuditEntry.objects.filter(action="pos.committed").count(),8)
+        self.assertEqual(PosAuditEntry.objects.filter(action="pos.quoted").count(),10)
+        self.assertEqual(PosAuditEntry.objects.count(),18)
+        self.assertEqual(PosAuditEntry.objects.exclude(actor_id__in=[str(accounts[f"fictional-{project}-{scenario}"]) for project in ("desktop","mobile") for scenario in ("cash-journey","cash-lost")]).count(),10)
         for project in ("desktop","mobile"):
             for scenario,total,count in (("pos-journey","224.50",2),("pos-lost","100.00",1)):
                 actor=str(accounts[f"fictional-{project}-{scenario}"])
@@ -1009,3 +1040,61 @@ class OperatorBrowserTests(LiveServerTestCase):
                 self.assertEqual(position.on_hand,sum(position.movements.values_list("delta",flat=True)))
                 self.assertEqual(position.on_hand,sum(StockLotBalance.objects.filter(lot__variant_id=position.variant_id).values_list("quantity",flat=True)))
         print("POS_BROWSER_PERSISTENCE_PASS: 4 unsettled sales, 6 immutable lines, 4 consumed reservations, 6 consumption movements and matching POS/Inventory Audit; uncertain writes reconciled without duplicate consumption",flush=True)
+
+
+        # POS-02 keeps prior exact assertions and reconciles every new effect separately.
+        from pos.models import (CashRegister, CashSession, FinancialOperation, SaleSettlement, TenderAllocation,
+            CashLedgerEntry, SaleReturn, ReturnLine, RefundAllocation, CashCount, SessionClosing)
+        from inventory.models import ReturnedStockAllocation
+        from audit.models import PosFinancialAuditEntry
+        from decimal import Decimal
+        self.assertEqual((CashRegister.objects.count(),CashSession.objects.count(),SaleSettlement.objects.count(),TenderAllocation.objects.count()),(4,4,4,6))
+        self.assertEqual((FinancialOperation.objects.count(),PosFinancialAuditEntry.objects.count(),CashLedgerEntry.objects.count()),(24,24,12))
+        self.assertEqual((SaleReturn.objects.count(),ReturnLine.objects.count(),RefundAllocation.objects.count(),ReturnedStockAllocation.objects.count()),(4,6,6,2))
+        self.assertEqual((CashCount.objects.count(),SessionClosing.objects.count()),(2,2))
+        for operation in FinancialOperation.objects.all():
+            audit=PosFinancialAuditEntry.objects.get(operation_id=operation.pk)
+            self.assertEqual((audit.actor_id,audit.action),(operation.actor_id,operation.action))
+        for project in ("desktop","mobile"):
+            for scenario in ("cash-journey","cash-lost"):
+                actor=str(accounts[f"fictional-{project}-{scenario}"])
+                session=CashSession.objects.get(register_id=cash_registers[project,scenario])
+                self.assertEqual(session.responsible_actor_id,actor)
+                sale=Sale.objects.get(actor_id=actor);settlement=sale.local_settlement
+                self.assertEqual((sale.state,sale.settlement,settlement.provenance),("COMMITTED_LOCALLY_SETTLED","LOCAL_SIMULATED","LOCAL_SIMULATED"))
+                self.assertEqual(settlement.actor_id,actor)
+                self.assertEqual(settlement.amount_ars,sum(t.applied_ars for t in settlement.tenders.all()))
+                reservation=StockReservation.objects.get(pk=sale.reservation_id)
+                self.assertEqual((reservation.state,reservation.source),("CONSUMED","POS-02"))
+                for allocation in reservation.allocations.all():
+                    movement=StockMovement.objects.get(pk=allocation.stock_movement_id)
+                    self.assertEqual((movement.kind,InventoryMovementAuditEntry.objects.get(movement_id=movement.pk).actor_id),("CONSUMPTION",actor))
+                expected=Decimal(0)
+                for entry in session.ledger.all():
+                    expected+=entry.amount_ars if entry.direction=="IN" else -entry.amount_ars
+                    self.assertEqual(entry.actor_id,actor)
+                self.assertEqual(session.ledger.filter(kind="OPENING").count(),1)
+                if scenario=="cash-journey":
+                    self.assertEqual((str(sale.total_ars),session.state,sale.returns.count()),("225.00","CLOSED",2))
+                    closing=session.closing.snapshot
+                    self.assertEqual((str(expected),closing['expected_ars'],closing['counted_ars'],closing['variance_ars']),("1005.00","1005.00","1004.00","-1.00"))
+                    self.assertEqual((closing['sales_ars'],closing['returns_ars'],closing['sales_count'],closing['returns_count']),("225.00","225.00",1,2))
+                    self.assertEqual(closing['tender_sales'],{'CASH':'200.00','CARD':'25.00'})
+                    self.assertEqual(closing['tender_refunds'],{'CASH':'200.00','CARD':'25.00'})
+                    cash=settlement.tenders.get(kind="CASH")
+                    self.assertEqual((str(cash.applied_ars),str(cash.received_ars),str(cash.change_ars)),("200.00","300.00","100.00"))
+                    self.assertEqual(session.ledger.filter(kind="CASH_SALE").get().amount_ars,Decimal('200.00'))
+                    each=StockPosition.objects.get(variant__sku=f"CASH-{project}-{scenario}-EACH")
+                    mass=StockPosition.objects.get(variant__sku=f"CASH-{project}-{scenario}-MASS")
+                    self.assertEqual((each.on_hand,mass.on_hand),(10,750000))
+                    returned=ReturnedStockAllocation.objects.get(return_line_id__in=ReturnLine.objects.filter(sale_return__sale=sale).values_list('id',flat=True))
+                    self.assertEqual((returned.quantity,returned.returned_balance.lot.status),(2,'QUARANTINE'))
+                    self.assertEqual(returned.original_allocation.reservation_id,reservation.pk)
+                else:
+                    self.assertEqual((str(sale.total_ars),session.state,str(expected)),('100.00','OPEN','500.00'))
+                    self.assertEqual(settlement.tenders.get().kind,'QR');self.assertEqual(session.ledger.count(),1)
+                    self.assertFalse(sale.returns.exists())
+                for position in StockPosition.objects.filter(variant__sku__startswith=f"CASH-{project}-{scenario}"):
+                    self.assertEqual(position.on_hand,sum(position.movements.values_list('delta',flat=True)))
+                    self.assertEqual(position.on_hand,sum(StockLotBalance.objects.filter(lot__variant_id=position.variant_id).values_list('quantity',flat=True)))
+        print("CASH_BROWSER_PERSISTENCE_PASS: 4 sessions, 4 simulated settlements, 6 tenders, 4 returns, 12 cash entries, 2 immutable closings; physical returns quarantined; Financial/Inventory/POS Audit reconciled without duplicate effects",flush=True)

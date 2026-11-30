@@ -55,6 +55,7 @@ def _append(*, actor, position, before, delta, kind, reason):
     audit_application.record_inventory_movement(
         actor=actor,
         action=(InventoryMovementAuditAction.STOCK_RECEIVED if kind is StockMovementKind.RECEIPT
+                else InventoryMovementAuditAction.STOCK_RETURNED if kind is StockMovementKind.RETURN
                 else InventoryMovementAuditAction.STOCK_CONSUMED if kind is StockMovementKind.CONSUMPTION
                 else InventoryMovementAuditAction.STOCK_COUNTED if kind is StockMovementKind.COUNT
                 else InventoryMovementAuditAction.STOCK_WRITTEN_OFF if kind is StockMovementKind.WRITE_OFF

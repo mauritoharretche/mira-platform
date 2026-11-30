@@ -127,6 +127,10 @@ def set_lot_status(*, principal, lot_id, status, expected_version, reason):
         lot = _lot(lot_id, lock=True)
         if lot.version != expected_version:
             raise StockConflictError("Lot changed")
+        if status == "ACTIVE":
+            from .models import ReturnedStockAllocation
+            if ReturnedStockAllocation.objects.filter(returned_balance__lot_id=lot.pk).exists():
+                raise InventoryValidationError("Returned stock needs a separately approved safety-verification release contract")
         if lot.status != status:
             if lot.version == 2**63 - 1:
                 raise InventoryValidationError("Lot version exhausted")

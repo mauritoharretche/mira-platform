@@ -140,7 +140,7 @@ def record_inventory_movement(
         raise ValueError("Invalid inventory delta")
     if quantity_after - quantity_before != delta:
         raise ValueError("Inventory quantities do not reconcile")
-    if action is InventoryMovementAuditAction.STOCK_RECEIVED and delta <= 0:
+    if action in (InventoryMovementAuditAction.STOCK_RECEIVED, InventoryMovementAuditAction.STOCK_RETURNED) and delta <= 0:
         raise ValueError("A receipt must be positive")
     if action in (InventoryMovementAuditAction.STOCK_CONSUMED, InventoryMovementAuditAction.STOCK_WRITTEN_OFF) and delta >= 0:
         raise ValueError("A consumption must be negative")
@@ -350,3 +350,15 @@ def record_pos_event(*, actor: ActorContext, event_id: UUID, quote_id: UUID, sal
     if action not in {"pos.quoted", "pos.cancelled", "pos.committed"} or (sale_id is not None) != (action == "pos.committed"):
         raise ValueError("Invalid POS event")
     return PosAuditEntry.objects.create(actor_id=actor.actor_id,event_id=event_id,quote_id=quote_id,sale_id=sale_id,action=action).pk
+
+
+def record_pos_financial_event(*, actor: ActorContext, operation_id: UUID, subject_id: UUID, action: str) -> UUID:
+    from .models import PosFinancialAuditEntry
+    if not transaction.get_connection("default").in_atomic_block:
+        raise TransactionManagementError("Financial Audit requires caller transaction")
+    if not isinstance(actor, ActorContext) or not actor.actor_id.strip() or len(actor.actor_id)>128:
+        raise ValueError("Trusted financial actor required")
+    if not isinstance(operation_id, UUID) or not isinstance(subject_id, UUID) or action not in {
+            "register.saved", "session.opened", "sale.settled", "cash.deposited", "cash.withdrawn", "sale.returned", "session.counted", "session.closed"}:
+        raise ValueError("Typed financial attribution required")
+    return PosFinancialAuditEntry.objects.create(operation_id=operation_id,subject_id=subject_id,actor_id=actor.actor_id,action=action).pk

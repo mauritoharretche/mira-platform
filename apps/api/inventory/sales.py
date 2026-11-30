@@ -43,6 +43,16 @@ def quote_stock(*, principal: object, variant_id: UUID) -> AvailabilitySnapshot:
 @isolated_sale
 def consume_for_sale(*, principal: object, operation_id: UUID, sale_id: UUID, lines: tuple[ReservationLine, ...]) -> SaleConsumption:
     actor = require_capability(principal=principal, capability=Capability.POS_CONFIRM)
+    return _consume(actor=actor, operation_id=operation_id, sale_id=sale_id, lines=lines, source="POS-01")
+
+
+@isolated_sale
+def consume_for_settlement(*, principal: object, operation_id: UUID, sale_id: UUID, lines: tuple[ReservationLine, ...]) -> SaleConsumption:
+    actor = require_capability(principal=principal, capability=Capability.POS_SETTLE)
+    return _consume(actor=actor, operation_id=operation_id, sale_id=sale_id, lines=lines, source="POS-02")
+
+
+def _consume(*, actor, operation_id, sale_id, lines, source):
     if not isinstance(operation_id, UUID) or not isinstance(sale_id, UUID): raise ValueError("Typed sale operation required")
     if not transaction.get_connection("default").in_atomic_block:
         raise TransactionManagementError("POS consumption requires caller-owned transaction")
@@ -50,7 +60,7 @@ def consume_for_sale(*, principal: object, operation_id: UUID, sale_id: UUID, li
     # Defense in depth: this capability never authorizes real trade in POS-01.
     from .pos_safety import require_test_sale_context
     require_test_sale_context()
-    result = _create_reservation(actor=actor,operation_id=uuid5(operation_id,"pos.reserve"), source="POS-01",
+    result = _create_reservation(actor=actor,operation_id=uuid5(operation_id,"pos.reserve"), source=source,
         reference=str(sale_id), expires_at=timezone.now()+timedelta(minutes=5), lines=lines)
     consumed = _transition_reservation(actor=actor,operation_id=uuid5(operation_id,"pos.consume"),
         reservation_id=UUID(result["id"]),action="consume")

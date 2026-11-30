@@ -372,3 +372,17 @@ th { font-size: .75rem; color: var(--muted); background: var(--surface-inset); }
 }
 .operator-header nav a { min-width: 44px; }
 .pos-workspace .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
+
+/* Cash follows the same operating ledger: recorded summaries before draft forms. */
+.cash-session details, .cash-returns form, .cash-checkout, .cash-return-line { margin-block: 16px; }
+.cash-session summary, .pos-workspace summary { display: list-item; min-height: 44px; padding: 12px 0; cursor: pointer; color: var(--accent); font-weight: 600; }
+.cash-session fieldset, .cash-returns fieldset, .cash-checkout fieldset { min-width: 0; }
+.cash-tender, .cash-return-line { padding: 16px; background: var(--surface-inset); border-radius: 8px; }
+.cash-tender { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-block: 16px; }
+.cash-tender > p, .cash-tender > button { grid-column: 1 / -1; }
+.cash-reconciliation { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.cash-reconciliation dt { color: var(--muted); }
+.cash-reconciliation dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; font-weight: 650; overflow-wrap: anywhere; }
+.cash-returns h3, .cash-returns h4, .cash-session option { overflow-wrap: anywhere; }
+.pos-workspace details:focus-within summary { color: var(--accent-hover); }
+@media (max-width: 767px) { .cash-tender, .cash-reconciliation { grid-template-columns: minmax(0,1fr); } }

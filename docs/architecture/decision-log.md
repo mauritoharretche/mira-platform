@@ -21,8 +21,9 @@
 | [ADR-027](adr/ADR-027-inventory-lots-locations-fefo.md) | Physical lot attribution and FEFO | Accepted | 2026-11-24 |
 | [ADR-029](adr/ADR-029-measured-inventory-and-counts.md) | Exact measured inventory, physical counts and losses | Accepted | 2026-11-24 |
 | [ADR-028](adr/ADR-028-commercial-inventory-reservations.md) | Commercial inventory and transactional reservations | Accepted | 2026-11-24 |
-| [ADR-030](adr/ADR-030-isolated-retail-sales-engine.md) | Isolated retail sales engine | Proposed | 2026-11-25 |
+| [ADR-030](adr/ADR-030-isolated-retail-sales-engine.md) | Isolated retail sales engine | Accepted | 2026-11-25 |
+| [ADR-031](adr/ADR-031-local-cash-and-settlement.md) | Isolated cash sessions, local settlement and returns | Proposed | 2026-11-30 |
 
 See `adr/ADR-TEMPLATE.md` for the required format.
 
-ADR-029 acceptance was authorized by the maintainer on 2026-11-25 after reviewing the integrated implementation. ADR-030 local architecture and implementation are approved; formal ADR acceptance and publication remain separate.
+ADR-029 acceptance was authorized by the maintainer on 2026-11-25 after reviewing the integrated implementation. ADR-030 was accepted under the explicit POS-02 mandate on 2026-11-30 after reviewing the merged implementation. Publication, merge and non-test operation remain separate approvals.

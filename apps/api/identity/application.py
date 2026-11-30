@@ -3,6 +3,18 @@ from django.contrib.auth import get_user_model
 from .contracts import AccessDenied, ActorContext, AuthenticationRequired, Capability
 
 _REQUIRED_PERMISSIONS = {
+    Capability.POS_REGISTER_ADMIN: ("pos.manage_register",),
+    Capability.POS_SESSION_OPEN: ("pos.open_cash_session",),
+    Capability.POS_SESSION_READ: ("pos.read_cash_session",),
+    Capability.POS_SETTLE: ("pos.settle_sale",),
+    Capability.POS_CASH_MOVE: ("pos.move_cash",),
+    Capability.POS_RETURN: ("pos.return_sale",),
+    Capability.POS_COUNT: ("pos.count_cash",),
+    Capability.POS_CLOSE: ("pos.close_cash_session",),
+    Capability.POS_SUPERVISE: ("pos.supervise_cash",),
+    Capability.POS_FINANCIAL_HISTORY: ("pos.read_financial_history",),
+    Capability.POS_RECOVER: ("pos.recover_financial_operation",),
+    Capability.POS_LEGACY_CONFIRM: ("pos.confirm_legacy_unsettled",),
     Capability.SET_VARIANT_ACTIVE: ("catalog.set_variant_active",),
     Capability.POS_DISCOVER: ("pos.discover_products",),
     Capability.POS_QUOTE: ("pos.quote_sale",),
@@ -96,3 +108,12 @@ def require_capability(*, principal: object, capability: Capability) -> ActorCon
         raise AccessDenied("Access denied")
 
     return ActorContext(actor_id=str(user.pk))
+
+
+def validate_register_operator(*, principal: object, actor_id: str) -> str:
+    require_capability(principal=principal, capability=Capability.POS_REGISTER_ADMIN)
+    if not isinstance(actor_id, str) or not actor_id.isascii() or not actor_id.isdecimal() or len(actor_id)>19 or str(int(actor_id))!=actor_id or not 1<=int(actor_id)<=2**63-1:
+        raise ValueError("Canonical operator identity required")
+    if not get_user_model().objects.filter(pk=actor_id, is_active=True).exists():
+        raise ValueError("Active operator required")
+    return actor_id

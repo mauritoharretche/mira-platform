@@ -254,6 +254,7 @@ class InventoryMovementAuditEntry(models.Model):
             ), name="audit_inventory_equation_valid"),
             models.CheckConstraint(condition=(
                 models.Q(action=InventoryMovementAuditAction.STOCK_RECEIVED.value, delta__gt=0)
+                | models.Q(action=InventoryMovementAuditAction.STOCK_RETURNED.value, delta__gt=0)
                 | models.Q(action=InventoryMovementAuditAction.STOCK_CONSUMED.value, delta__lt=0)
                 | models.Q(action__in=[InventoryMovementAuditAction.STOCK_ADJUSTED.value, InventoryMovementAuditAction.STOCK_COUNTED.value])
                 | models.Q(action=InventoryMovementAuditAction.STOCK_WRITTEN_OFF.value, delta__lt=0)
@@ -348,3 +349,16 @@ class PosAuditEntry(models.Model):
 
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(action__in=["pos.quoted", "pos.cancelled"], sale_id__isnull=True) | models.Q(action="pos.committed", sale_id__isnull=False), name="audit_pos_shape_valid")]
+
+
+class PosFinancialAuditEntry(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    operation_id = models.UUIDField(unique=True)
+    subject_id = models.UUIDField()
+    actor_id = models.CharField(max_length=128, db_collation="C")
+    action = models.CharField(max_length=32, db_collation="C")
+    occurred_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(action__in=["register.saved", "session.opened", "sale.settled", "cash.deposited", "cash.withdrawn", "sale.returned", "session.counted", "session.closed"]), name="audit_pos_financial_action"),
+            models.CheckConstraint(condition=GreaterThan(Length(Trim("actor_id")), 0), name="audit_pos_financial_actor")]
