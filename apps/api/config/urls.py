@@ -1,3 +1,4 @@
+from pos.http import (FinancialHistoryView, ReturnPreviewView, RegistersView, CashSessionsView, CashSessionView, CashMovementsView, CashCountsView, CashCloseView, SettlementsView, ReturnsView, FinancialOperationView, SaleFinancialsView, ReturnLocationsView)
 from pos.http import DiscoveryView, QuotesView, QuoteView, SalesView, SaleView, OperationView
 from catalog.http import VariantActiveView
 from django.urls import include, path
@@ -15,6 +16,19 @@ from procurement.http import (ConfirmOrderView, OrderView, OrdersView, ReceiptOp
 from inventory.count_http import CountsView, CountView, ObservationView, ReviewCountView, CompleteCountView, LossView, PhysicalOperationView
 
 urlpatterns = [
+    path("api/v1/operator/pos/registers", RegistersView.as_view()),
+    path("api/v1/operator/pos/sessions", CashSessionsView.as_view()),
+    path("api/v1/operator/pos/sessions/<str:session_id>", CashSessionView.as_view()),
+    path("api/v1/operator/pos/sessions/<str:session_id>/movements", CashMovementsView.as_view()),
+    path("api/v1/operator/pos/sessions/<str:session_id>/counts", CashCountsView.as_view()),
+    path("api/v1/operator/pos/sessions/<str:session_id>/close", CashCloseView.as_view()),
+    path("api/v1/operator/pos/settlements", SettlementsView.as_view()),
+    path("api/v1/operator/pos/sales/<str:sale_id>/return-preview", ReturnPreviewView.as_view()),
+    path("api/v1/operator/pos/returns", ReturnsView.as_view()),
+    path("api/v1/operator/pos/financial-operations/<str:operation_id>", FinancialOperationView.as_view()),
+    path("api/v1/operator/pos/sales/<str:sale_id>/financials", SaleFinancialsView.as_view()),
+    path("api/v1/operator/pos/financial-history", FinancialHistoryView.as_view()),
+    path("api/v1/operator/pos/return-locations", ReturnLocationsView.as_view()),
     path("api/v1/operator/pos/products", DiscoveryView.as_view(), name="pos-discovery"),
     path("api/v1/operator/pos/quotes", QuotesView.as_view(), name="pos-quotes"),
     path("api/v1/operator/pos/quotes/<str:quote_id>", QuoteView.as_view(), name="pos-quote"),

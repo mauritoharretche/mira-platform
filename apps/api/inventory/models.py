@@ -54,6 +54,7 @@ class StockMovement(models.Model):
             ), name="inventory_movement_equation_valid"),
             models.CheckConstraint(condition=(
                 models.Q(kind=StockMovementKind.RECEIPT.value, delta__gt=0, reason__isnull=True)
+                | models.Q(kind=StockMovementKind.RETURN.value, delta__gt=0, reason__isnull=False)
                 | models.Q(kind=StockMovementKind.CONSUMPTION.value, delta__lt=0, reason__isnull=True)
                 | (models.Q(kind__in=["ADJUSTMENT", "COUNT", "WRITE_OFF"], reason__isnull=False) & (~models.Q(kind="WRITE_OFF") | models.Q(delta__lt=0))
                    & GreaterThan(Length(Trim("reason")), 0))
@@ -267,3 +268,20 @@ class PhysicalInventoryEvent(models.Model):
 
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(action__in=["count.created", "count.observed", "count.reviewed", "count.completed", "loss.recorded"]), name="inventory_physical_event_valid")]
+
+
+class ReturnedStockAllocation(models.Model):
+    """Current returned-stock observation, not recreated supplier provenance."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    operation_id = models.UUIDField()
+    return_line_id = models.UUIDField()
+    original_allocation = models.ForeignKey(ReservationAllocation, on_delete=models.PROTECT, related_name="physical_returns")
+    returned_balance = models.ForeignKey(StockLotBalance, on_delete=models.PROTECT, related_name="return_receipts")
+    quantity = models.PositiveBigIntegerField()
+    disposition = models.CharField(max_length=24, db_collation="C")
+    stock_movement_id = models.UUIDField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["operation_id", "original_allocation"], name="inventory_return_operation_allocation"),
+            models.CheckConstraint(condition=models.Q(quantity__gt=0, quantity__lte=MAX_STOCK_INTEGER), name="inventory_return_quantity_valid"),
+            models.CheckConstraint(condition=models.Q(disposition__in=["PENDING_INSPECTION", "UNSUITABLE"]), name="inventory_return_disposition_valid")]

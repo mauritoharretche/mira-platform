@@ -118,6 +118,7 @@ class SalesView(OperatorAPIView):
 
     def post(self,request):
         require_capability(principal=request.user,capability=Capability.POS_CONFIRM)
+        require_capability(principal=request.user,capability=Capability.POS_LEGACY_CONFIRM)
         data=ConfirmInput(data=request.data);data.is_valid(raise_exception=True)
         return _respond(lambda:{"sale":application.confirm_sale(principal=request.user,**data.validated_data)})
 
@@ -134,3 +135,202 @@ class OperationView(OperatorAPIView):
         require_capability(principal=request.user,capability=Capability.POS_CONFIRM)
         _query(request,set())
         return _respond(lambda:{"sale":application.lookup_operation(principal=request.user,operation_id=_uuid(operation_id))})
+
+
+# POS-02: explicit independent capabilities; all writes remain one HTTP command.
+from . import financial, returns as return_application  # noqa: E402
+from .financial_contracts import Tender, ReturnedLine, Refund  # noqa: E402
+from inventory.quantities import parse_quantity  # noqa: E402
+from inventory import sale_returns  # noqa: E402
+
+
+class VersionInput(StrictTextField):
+    def __init__(self,**kwargs):
+        super().__init__(trim_whitespace=False,**kwargs)
+
+    def to_internal_value(self, value):
+        import re
+        value=super().to_internal_value(value)
+        if not re.fullmatch(r'[1-9][0-9]{0,18}',value) or int(value)>2**63-1:raise serializers.ValidationError('Bounded canonical version required')
+        return int(value)
+
+
+class RegisterInput(StrictSerializer):
+    operation_id=CanonicalUUIDField()
+    code=StrictTextField(max_length=40)
+    name=StrictTextField(max_length=120)
+    assigned_actor_id=StrictTextField(max_length=19)
+    active=serializers.BooleanField()
+    register_id=CanonicalUUIDField(allow_null=True,required=False,default=None)
+    expected_version=VersionInput(allow_null=True,required=False,default=None)
+
+    def validate_active(self,value):
+        if type(self.initial_data.get('active')) is not bool:raise serializers.ValidationError('Explicit boolean required')
+        return value
+
+
+class OpenSessionInput(StrictSerializer):
+    operation_id=CanonicalUUIDField()
+    register_id=CanonicalUUIDField()
+    opening_ars=StrictTextField(max_length=15,trim_whitespace=False)
+
+
+class TenderInput(StrictSerializer):
+    kind=serializers.ChoiceField(choices=['CASH','CARD','TRANSFER','QR'])
+    applied_ars=StrictTextField(max_length=15,trim_whitespace=False)
+    received_ars=StrictTextField(max_length=15,trim_whitespace=False)
+
+
+class SettlementInput(StrictSerializer):
+    operation_id=CanonicalUUIDField()
+    session_id=CanonicalUUIDField()
+    quote_id=CanonicalUUIDField()
+    tenders=TenderInput(many=True,allow_empty=False,max_length=4)
+
+
+class CashMoveInput(StrictSerializer):
+    operation_id=CanonicalUUIDField()
+    kind=serializers.ChoiceField(choices=['DEPOSIT','WITHDRAWAL'])
+    amount_ars=StrictTextField(max_length=15,trim_whitespace=False)
+    reason=StrictTextField(max_length=255)
+    expected_version=VersionInput()
+
+
+class CashCountInput(StrictSerializer):
+    operation_id=CanonicalUUIDField()
+    counted_ars=StrictTextField(max_length=15,trim_whitespace=False)
+    expected_version=VersionInput()
+
+
+class CloseSessionInput(StrictSerializer):
+    operation_id=CanonicalUUIDField()
+    count_id=CanonicalUUIDField()
+    expected_version=VersionInput()
+    reason=StrictTextField(max_length=255,allow_blank=True,trim_whitespace=False)
+
+
+class ReturnedLineInput(StrictSerializer):
+    line_id=CanonicalUUIDField()
+    quantity=StrictTextField(max_length=30,trim_whitespace=False)
+    unit=serializers.ChoiceField(choices=['EACH','G'])
+    disposition=serializers.ChoiceField(choices=['NONE','PENDING_INSPECTION','UNSUITABLE'])
+    location_id=CanonicalUUIDField(allow_null=True)
+
+
+class RefundInput(StrictSerializer):
+    tender_id=CanonicalUUIDField()
+    amount_ars=StrictTextField(max_length=15,trim_whitespace=False)
+
+
+class ReturnInput(StrictSerializer):
+    operation_id=CanonicalUUIDField()
+    session_id=CanonicalUUIDField()
+    sale_id=CanonicalUUIDField()
+    expected_return_state=StrictTextField(max_length=64,trim_whitespace=False)
+    lines=ReturnedLineInput(many=True,allow_empty=False,max_length=30)
+    refunds=RefundInput(many=True,allow_empty=True,max_length=4)
+    reason=StrictTextField(max_length=255)
+
+
+def _financial_data(request,capability,serializer):
+    require_capability(principal=request.user,capability=capability)
+    _query(request,set())
+    data=serializer(data=request.data);data.is_valid(raise_exception=True)
+    return dict(data.validated_data)
+
+
+class RegistersView(OperatorAPIView):
+    def get(self,request):
+        require_capability(principal=request.user,capability=Capability.POS_SESSION_READ);_query(request,set())
+        return _respond(lambda:financial.list_registers(principal=request.user))
+
+    def post(self,request):
+        data=_financial_data(request,Capability.POS_REGISTER_ADMIN,RegisterInput)
+        return _respond(lambda:financial.save_register(principal=request.user,**data))
+
+
+class CashSessionsView(OperatorAPIView):
+    def get(self,request):
+        require_capability(principal=request.user,capability=Capability.POS_SESSION_READ);_query(request,set())
+        return _respond(lambda:financial.list_sessions(principal=request.user))
+
+    def post(self,request):
+        data=_financial_data(request,Capability.POS_SESSION_OPEN,OpenSessionInput)
+        return _respond(lambda:financial.open_session(principal=request.user,**data))
+
+
+class CashSessionView(OperatorAPIView):
+    def get(self,request,session_id):
+        require_capability(principal=request.user,capability=Capability.POS_SESSION_READ);_query(request,set())
+        return _respond(lambda:financial.read_session(principal=request.user,session_id=_uuid(session_id)))
+
+
+class CashMovementsView(OperatorAPIView):
+    def post(self,request,session_id):
+        data=_financial_data(request,Capability.POS_CASH_MOVE,CashMoveInput)
+        return _respond(lambda:financial.move_cash(principal=request.user,session_id=_uuid(session_id),**data))
+
+
+class CashCountsView(OperatorAPIView):
+    def post(self,request,session_id):
+        data=_financial_data(request,Capability.POS_COUNT,CashCountInput)
+        return _respond(lambda:financial.count_cash(principal=request.user,session_id=_uuid(session_id),**data))
+
+
+class CashCloseView(OperatorAPIView):
+    def post(self,request,session_id):
+        data=_financial_data(request,Capability.POS_CLOSE,CloseSessionInput)
+        return _respond(lambda:financial.close_session(principal=request.user,session_id=_uuid(session_id),**data))
+
+
+class SettlementsView(OperatorAPIView):
+    def post(self,request):
+        data=_financial_data(request,Capability.POS_SETTLE,SettlementInput)
+        data['tenders']=tuple(Tender(**r) for r in data['tenders'])
+        return _respond(lambda:financial.settle_sale(principal=request.user,**data))
+
+
+class ReturnsView(OperatorAPIView):
+    def post(self,request):
+        data=_financial_data(request,Capability.POS_RETURN,ReturnInput)
+        def call():
+            lines=tuple(ReturnedLine(line_id=l['line_id'],quantity_base=parse_quantity(l['quantity'],l['unit'],positive=True),unit=l['unit'],disposition=l['disposition'],location_id=l['location_id']) for l in data.pop('lines'))
+            refunds=tuple(Refund(**r) for r in data.pop('refunds'))
+            return return_application.return_sale(principal=request.user,lines=lines,refunds=refunds,**data)
+        return _respond(call)
+
+
+class FinancialOperationView(OperatorAPIView):
+    def get(self,request,operation_id):
+        require_capability(principal=request.user,capability=Capability.POS_RECOVER);_query(request,set())
+        return _respond(lambda:financial.lookup_financial_operation(principal=request.user,operation_id=_uuid(operation_id)))
+
+
+class SaleFinancialsView(OperatorAPIView):
+    def get(self,request,sale_id):
+        require_capability(principal=request.user,capability=Capability.POS_FINANCIAL_HISTORY);_query(request,set())
+        return _respond(lambda:financial.sale_financials(principal=request.user,sale_id=_uuid(sale_id)))
+
+
+class ReturnLocationsView(OperatorAPIView):
+    def get(self,request):
+        require_capability(principal=request.user,capability=Capability.POS_RETURN);_query(request,set())
+        return _respond(lambda:sale_returns.list_return_locations(principal=request.user))
+
+
+class ReturnPreviewInput(StrictSerializer):
+    lines=ReturnedLineInput(many=True,allow_empty=False,max_length=30)
+
+
+class ReturnPreviewView(OperatorAPIView):
+    def post(self,request,sale_id):
+        data=_financial_data(request,Capability.POS_RETURN,ReturnPreviewInput)
+        return _respond(lambda:return_application.preview_return(principal=request.user,sale_id=_uuid(sale_id),
+            lines=tuple(ReturnedLine(line_id=l['line_id'],quantity_base=parse_quantity(l['quantity'],l['unit'],positive=True),unit=l['unit'],disposition=l['disposition'],location_id=l['location_id']) for l in data['lines'])))
+
+
+class FinancialHistoryView(OperatorAPIView):
+    def get(self,request):
+        require_capability(principal=request.user,capability=Capability.POS_FINANCIAL_HISTORY)
+        query=_query(request,{'after'})
+        return _respond(lambda:financial.financial_history(principal=request.user,after=_uuid(query['after']) if query.get('after') else None))

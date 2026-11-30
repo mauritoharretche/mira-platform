@@ -43,7 +43,7 @@ class CatalogModuleBoundaryTests(SimpleTestCase):
             if function.__module__ == audit_application.__name__ and not name.startswith("_")
         }
         self.assertEqual(public_functions, {
-            "record_pos_event", "record_variant_active_changed",
+            "record_pos_financial_event", "record_pos_event", "record_variant_active_changed",
             "record_catalog_success", "record_category_created",
             "record_product_category_changed", "record_product_active_changed",
             "record_variant_price_set",

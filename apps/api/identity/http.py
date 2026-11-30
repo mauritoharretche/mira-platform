@@ -20,6 +20,9 @@ from .login_throttle import LoginThrottled, reserve_login_attempt
 
 _SURFACE_CAPABILITIES = (
     Capability.SET_VARIANT_ACTIVE,
+    Capability.POS_REGISTER_ADMIN, Capability.POS_SESSION_OPEN, Capability.POS_SESSION_READ, Capability.POS_SETTLE,
+    Capability.POS_CASH_MOVE, Capability.POS_RETURN, Capability.POS_COUNT, Capability.POS_CLOSE,
+    Capability.POS_SUPERVISE, Capability.POS_FINANCIAL_HISTORY, Capability.POS_RECOVER, Capability.POS_LEGACY_CONFIRM,
     Capability.POS_DISCOVER, Capability.POS_QUOTE, Capability.POS_CONFIRM, Capability.POS_READ, Capability.POS_HISTORY,
     Capability.CREATE_PRODUCT_WITH_INITIAL_VARIANT, Capability.READ_PRODUCT, Capability.ADD_VARIANT_TO_PRODUCT,
     Capability.RECEIVE_STOCK, Capability.ADJUST_STOCK, Capability.READ_STOCK, Capability.READ_STOCK_MOVEMENTS,

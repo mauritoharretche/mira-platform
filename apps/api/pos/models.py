@@ -34,7 +34,7 @@ class Sale(models.Model):
 
     class Meta:
         constraints = [
-            models.CheckConstraint(condition=models.Q(state="COMMITTED_UNSETTLED", settlement="UNSETTLED", currency="ARS"), name="pos_sale_unsettled_only"),
+            models.CheckConstraint(condition=models.Q(state="COMMITTED_UNSETTLED", settlement="UNSETTLED", currency="ARS") | models.Q(state="COMMITTED_LOCALLY_SETTLED", settlement="LOCAL_SIMULATED", currency="ARS"), name="pos_sale_unsettled_only"),
             models.CheckConstraint(condition=models.Q(total_ars__gte=0, total_ars__lte="999999999999.99"), name="pos_sale_total_bounded"),
         ]
         indexes = [models.Index(fields=["created_at", "id"], name="pos_sale_created_id"), models.Index(fields=["actor_id", "created_at"], name="pos_sale_actor_created")]
@@ -51,3 +51,7 @@ class SaleLine(models.Model):
         constraints = [models.UniqueConstraint(fields=["sale", "ordinal"], name="pos_line_ordinal_unique"),
                        models.UniqueConstraint(fields=["sale", "variant_id"], name="pos_line_variant_unique"),
                        models.CheckConstraint(condition=models.Q(ordinal__gte=1, ordinal__lte=30), name="pos_line_ordinal_bounded")]
+
+# Imported models belong to this POS app; definitions are separated for reviewability.
+from .financial_models import (CashRegister, CashSession, FinancialOperation, SaleSettlement,
+    TenderAllocation, CashLedgerEntry, SaleReturn, ReturnLine, RefundAllocation, CashCount, SessionClosing)  # noqa: E402,F401

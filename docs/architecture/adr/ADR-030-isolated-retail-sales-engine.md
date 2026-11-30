@@ -1,6 +1,6 @@
 # ADR-030: Isolated retail sales engine
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-25
 - Human owner: Mauro Harretche
 - Technical owner: MIRA engineering
@@ -43,3 +43,7 @@ Additive POS models, Audit attribution and Catalog fields/indexes are verified o
 Focused PostgreSQL tests cover mixed quantities, rounding/overflow, stale snapshots, lifecycle, FEFO eligibility, final-unit and measured races, duplicate confirmation, rollback/Audit failure, isolated destination denial and granular permissions. Full relevant backend/frontend/engineering and native desktop/mobile gates remain required. Viewport emulation is not evidence of real Chrome zoom; unperformed manual checks remain explicit gaps. Exact canonical digest approval, publication, CI and merge are separate ADR-018 gates.
 
 The settings source is checked through `DJANGO_SETTINGS_MODULE`, matching the native supervisor: Django 6.1 `UserSettingsHolder` reports `settings.SETTINGS_MODULE=None` inside legitimate overrides. This is not accepted as evidence of a changed source. Configured/effective destination checks and `current_database()` remain independent and mandatory.
+
+## Maintainer acceptance and subsequent extension — 2026-11-30
+
+The POS-02 mandate explicitly authorizes acceptance after reviewing the merged POS-01 behavior. PR #32's tree, owner contracts, exact calculations, atomic consumption, persistent identity and isolated destination match this decision; its post-merge CI passed. Acceptance does not authorize production trade, deployment or non-test migrations. The original unsettled semantics above remain historical. ADR-031 describes the separately authorized local simulated settlement/session extension; historical sales and tenders are not rewritten or fabricated.

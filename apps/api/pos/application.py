@@ -151,13 +151,20 @@ def _sale_snapshot(s):
     return {"id":str(s.pk),"operation_id":str(s.operation_id),"quote_id":str(s.quote_id),"actor_id":s.actor_id,
         "state":s.state,"settlement":s.settlement,"currency":s.currency,"total_ars":format(s.total_ars,".2f"),
         "created_at":s.created_at.isoformat(),"reservation_id":str(s.reservation_id),"inventory_trace":s.inventory_trace,
-        "lines":[l.snapshot for l in s.lines.order_by("ordinal")],"notice":"Non-fiscal internal record; not proof of payment. Test operation only."}
+        "lines":[{**l.snapshot,"line_id":str(l.pk)} for l in s.lines.order_by("ordinal")],"notice":"Non-fiscal internal record; not proof of payment. Test operation only."}
 
 
 @isolated_sale
 @inventory_sales.sale_transaction
 def confirm_sale(*, principal: object, operation_id: UUID, quote_id: UUID) -> dict:
     actor=require_capability(principal=principal,capability=Capability.POS_CONFIRM)
+    require_capability(principal=principal,capability=Capability.POS_LEGACY_CONFIRM)
+    from .models import FinancialOperation
+    if FinancialOperation.objects.filter(pk=_uuid(operation_id)).exists():raise PosConflictError("Operation identity belongs to another financial action")
+    return _commit_quote(principal=principal, actor=actor, operation_id=operation_id, quote_id=quote_id, settled=False)
+
+
+def _commit_quote(*, principal, actor, operation_id, quote_id, settled):
     require_test_sale_context()
     _uuid(operation_id);_uuid(quote_id)
     digest=_fingerprint(actor,quote_id)
@@ -168,7 +175,8 @@ def confirm_sale(*, principal: object, operation_id: UUID, quote_id: UUID) -> di
     q=_quote(actor,quote_id,lock=True)
     if q.state!="QUOTED" or q.expires_at<=timezone.now():raise PosConflictError("Quote is no longer confirmable")
     ids=tuple(UUID(l['variant_id']) for l in q.snapshot['lines'])
-    current={v.variant_id:v for v in catalog_sales.confirmation_variants(principal=principal,variant_ids=ids)}
+    reader = catalog_sales.settlement_variants if settled else catalog_sales.confirmation_variants
+    current={v.variant_id:v for v in reader(principal=principal,variant_ids=ids)}
     lines=[]
     with localcontext() as ctx:
         ctx.prec=60;total=Decimal(0)
@@ -183,9 +191,12 @@ def confirm_sale(*, principal: object, operation_id: UUID, quote_id: UUID) -> di
     if total>Decimal(MAX_MONEY) or format(total,'.2f')!=q.snapshot['total_ars']:raise PosConflictError("Quote totals changed")
     if q.expires_at<=timezone.now():raise PosConflictError("Quote expired while acquiring commercial locks")
     sale_id=uuid4()
-    consumed=inventory_sales.consume_for_sale(principal=principal,operation_id=operation_id,sale_id=sale_id,lines=tuple(lines))
+    consumer = inventory_sales.consume_for_settlement if settled else inventory_sales.consume_for_sale
+    consumed=consumer(principal=principal,operation_id=operation_id,sale_id=sale_id,lines=tuple(lines))
     s=Sale.objects.create(id=sale_id,quote=q,operation_id=operation_id,request_sha256=digest,actor_id=actor.actor_id,
-        total_ars=total,reservation_id=consumed.reservation_id,inventory_trace=consumed.trace)
+        total_ars=total,reservation_id=consumed.reservation_id,inventory_trace=consumed.trace,
+        state="COMMITTED_LOCALLY_SETTLED" if settled else "COMMITTED_UNSETTLED",
+        settlement="LOCAL_SIMULATED" if settled else "UNSETTLED")
     for i,line in enumerate(q.snapshot['lines'],1):SaleLine.objects.create(sale=s,ordinal=i,variant_id=UUID(line['variant_id']),snapshot=line)
     q.state="COMMITTED";q.save(update_fields=["state"])
     audit_application.record_pos_event(actor=actor,event_id=operation_id,quote_id=q.pk,sale_id=s.pk,action="pos.committed")
@@ -201,7 +212,7 @@ def read_sale(*, principal: object, sale_id: UUID) -> dict:
 
 def lookup_operation(*, principal: object, operation_id: UUID) -> dict:
     actor=require_capability(principal=principal,capability=Capability.POS_CONFIRM)
-    found=Sale.objects.filter(operation_id=_uuid(operation_id),actor_id=actor.actor_id).first()
+    found=Sale.objects.filter(operation_id=_uuid(operation_id),actor_id=actor.actor_id,settlement="UNSETTLED").first()
     if found is None:raise PosNotFoundError("Not observed; absence does not prove failure")
     return _sale_snapshot(found)
 

@@ -6,9 +6,9 @@ export type PosProduct = { variant_id: string; product_name: string; variant_lab
   price_basis: "PER_VARIANT" | "PER_KG" | null; available_quantity: string; eligible: boolean; unavailable_reasons: string[] };
 export type CartLine = { variant_id: string; quantity: string; unit: "EACH" | "G" | "KG";
   measurement: null | { net: string; unit: "G" | "KG"; source: "manual"; measured_at: string; resolution: string; gross: string | null; tare: string | null } };
-export type QuotedLine = PosProduct & CartLine & { amount_ars: string; price_revision_id: string; measurement_version: string; rounding: string };
+export type QuotedLine = PosProduct & CartLine & { amount_ars: string; price_revision_id: string; measurement_version: string; rounding: string; line_id?:string };
 export type Quote = { id: string; state: "QUOTED" | "CANCELLED" | "COMMITTED" | "EXPIRED"; lines: QuotedLine[]; total_ars: string; currency: "ARS"; created_at: string; expires_at: string };
-export type Sale = { id: string; operation_id: string; quote_id: string; state: "COMMITTED_UNSETTLED"; settlement: "UNSETTLED";
+export type Sale = { id: string; operation_id: string; quote_id: string; state: "COMMITTED_UNSETTLED"|"COMMITTED_LOCALLY_SETTLED"; settlement: "UNSETTLED"|"LOCAL_SIMULATED";
   total_ars: string; currency: "ARS"; actor_id: string; created_at: string; lines: QuotedLine[]; reservation_id: string;
   inventory_trace: { state: "CONSUMED"; allocations: { lot_code: string; location_code: string; quantity: string; unit: string; stock_movement_id: string }[] }; notice: string };
 export type SaleSummary = Pick<Sale,"id" | "actor_id" | "created_at" | "total_ars" | "state" | "settlement">;
@@ -24,7 +24,7 @@ export const pos = {
   history: async (filters: {actor_id:string;on_date:string;sale_id:string},after:string|null) => {
     const r=await request<{items:SaleSummary[];next_cursor:string|null}>(`/pos/sales?${new URLSearchParams({...Object.fromEntries(Object.entries(filters).filter(([,v])=>v)),...(after?{after}:{})})}`);
     if(!r || !Array.isArray(r.items) || r.items.length>50 || !(r.next_cursor===null || typeof r.next_cursor==="string"&&uuid.test(r.next_cursor))
-      || !r.items.every(s=>s && typeof s.actor_id==="string" && s.actor_id.length<=128 && uuid.test(s.id) && validMeasurementTimestamp(s.created_at) && typeof s.total_ars==="string" && money.test(s.total_ars) && s.state==="COMMITTED_UNSETTLED" && s.settlement==="UNSETTLED"))throw new OperatorError("invalid_response");
+      || !r.items.every(s=>s && typeof s.actor_id==="string" && s.actor_id.length<=128 && uuid.test(s.id) && validMeasurementTimestamp(s.created_at) && typeof s.total_ars==="string" && money.test(s.total_ars) && ((s.state==="COMMITTED_UNSETTLED" && s.settlement==="UNSETTLED")||(s.state==="COMMITTED_LOCALLY_SETTLED" && s.settlement==="LOCAL_SIMULATED"))))throw new OperatorError("invalid_response");
     return r;
   },
   sale: (id:string) => request<{sale:Sale}>(`/pos/sales/${id}`),
@@ -68,8 +68,7 @@ export function validQuote(q: Quote): boolean {
     && validMeasurementTimestamp(q.created_at) && validMeasurementTimestamp(q.expires_at));
 }
 export function validSale(s: Sale, operationId?:string, quoteId?:string): boolean {
-  return Boolean(s && uuid.test(s.id) && uuid.test(s.operation_id) && uuid.test(s.quote_id) && uuid.test(s.reservation_id) && s.currency==="ARS" && s.state==="COMMITTED_UNSETTLED"
-    && s.settlement==="UNSETTLED" && typeof s.actor_id==="string" && Boolean(s.actor_id.trim()) && s.actor_id.length<=128 && validLines(s.lines,s.total_ars) && validMeasurementTimestamp(s.created_at)
+  return Boolean(s && uuid.test(s.id) && uuid.test(s.operation_id) && uuid.test(s.quote_id) && uuid.test(s.reservation_id) && s.currency==="ARS" && ((s.state==="COMMITTED_UNSETTLED" && s.settlement==="UNSETTLED") || (s.state==="COMMITTED_LOCALLY_SETTLED" && s.settlement==="LOCAL_SIMULATED")) && typeof s.actor_id==="string" && Boolean(s.actor_id.trim()) && s.actor_id.length<=128 && validLines(s.lines,s.total_ars) && validMeasurementTimestamp(s.created_at)
     && s.inventory_trace?.state==="CONSUMED" && Array.isArray(s.inventory_trace.allocations) && s.inventory_trace.allocations.length>0
     && s.inventory_trace.allocations.every(a=>a && uuid.test(a.stock_movement_id) && typeof a.lot_code==="string" && typeof a.location_code==="string" && typeof a.quantity==="string" && (a.unit==="EACH"||a.unit==="G") && (quantityBase(a.quantity,a.unit)??0n)>0n)
     && (!operationId || s.operation_id===operationId) && (!quoteId || s.quote_id===quoteId));

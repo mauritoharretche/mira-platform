@@ -3,6 +3,18 @@ from enum import Enum
 
 
 class Capability(Enum):
+    POS_REGISTER_ADMIN = "pos.manage_register"
+    POS_SESSION_OPEN = "pos.open_cash_session"
+    POS_SESSION_READ = "pos.read_cash_session"
+    POS_SETTLE = "pos.settle_sale"
+    POS_CASH_MOVE = "pos.move_cash"
+    POS_RETURN = "pos.return_sale"
+    POS_COUNT = "pos.count_cash"
+    POS_CLOSE = "pos.close_cash_session"
+    POS_SUPERVISE = "pos.supervise_cash"
+    POS_FINANCIAL_HISTORY = "pos.read_financial_history"
+    POS_RECOVER = "pos.recover_financial_operation"
+    POS_LEGACY_CONFIRM = "pos.confirm_legacy_unsettled"
     SET_VARIANT_ACTIVE = "catalog.set_variant_active"
     POS_DISCOVER = "pos.discover_products"
     POS_QUOTE = "pos.quote_sale"

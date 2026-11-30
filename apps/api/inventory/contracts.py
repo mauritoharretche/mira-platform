@@ -13,6 +13,7 @@ class InventoryUnit(Enum):
 
 
 class StockMovementKind(Enum):
+    RETURN = "RETURN"
     RECEIPT = "RECEIPT"
     ADJUSTMENT = "ADJUSTMENT"
     CONSUMPTION = "CONSUMPTION"

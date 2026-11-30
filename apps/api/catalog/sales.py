@@ -64,6 +64,11 @@ def confirmation_variants(*, principal: object, variant_ids: tuple[UUID, ...]) -
     return _snapshots(variant_ids, lock=True)
 
 
+def settlement_variants(*, principal: object, variant_ids: tuple[UUID, ...]) -> tuple[CommercialVariant, ...]:
+    require_capability(principal=principal, capability=Capability.POS_SETTLE)
+    return _snapshots(variant_ids, lock=True)
+
+
 def discover_variants(*, principal: object, query: str = "", after: UUID | None = None, category_id: UUID | None = None) -> tuple[CommercialVariant, ...]:
     require_capability(principal=principal, capability=Capability.POS_DISCOVER)
     if not isinstance(query, str) or len(query) > 255 or (query and not query.isprintable()):
