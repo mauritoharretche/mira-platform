@@ -34,6 +34,7 @@ const endpoints = [
 ];
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   async rewrites() {
     const origin = new URL(process.env.MIRA_API_BASE_URL ?? "http://127.0.0.1:8000");
     if (!["http:", "https:"].includes(origin.protocol) || origin.username || origin.password ||
@@ -41,6 +42,7 @@ const nextConfig: NextConfig = {
         !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)) {
       throw new Error("The operator demo requires a loopback API origin.");
     }
+    if (process.env.MIRA_DEPLOYMENT_BUILD === "1") return [];
     return endpoints.map((endpoint) => ({
       source: `/api/v1/operator/${endpoint}`,
       destination: `${origin.origin}/api/v1/operator/${endpoint}`,

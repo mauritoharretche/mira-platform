@@ -24,10 +24,17 @@
 | [ADR-030](adr/ADR-030-isolated-retail-sales-engine.md) | Isolated retail sales engine | Accepted | 2026-11-25 |
 | [ADR-031](adr/ADR-031-local-cash-and-settlement.md) | Isolated cash sessions, local settlement and returns | Accepted | 2026-11-30 |
 
-| [ADR-032](adr/ADR-032-simulated-pos-peripherals-and-recovery.md) | Simulated POS peripherals, fresh captures and browser recovery | Proposed | 2026-12-01 |
+| [ADR-032](adr/ADR-032-simulated-pos-peripherals-and-recovery.md) | Simulated POS peripherals, fresh captures and browser recovery | Accepted | 2026-12-01 |
 
 See `adr/ADR-TEMPLATE.md` for the required format.
 
 ADR-029 acceptance was authorized by the maintainer on 2026-11-25 after reviewing the integrated implementation. ADR-030 was accepted under the explicit POS-02 mandate on 2026-11-30 after reviewing the merged implementation. Publication, merge and non-test operation remain separate approvals.
 
-ADR-031 acceptance was authorized under the consolidated POS-03 mandate on 2026-12-01 after comparison with the merged POS-02 implementation. ADR-032 is Proposed; local implementation does not authorize publication, merge, physical hardware or non-test operation.
+ADR-031 acceptance was authorized under the consolidated POS-03 mandate on 2026-12-01 after comparison with the merged POS-02 implementation. ADR-032 was accepted under the explicit OPS-01 mandate on 2026-12-02 after comparison with merged POS-03; publication, merge, physical hardware and non-test operation remain separate approvals.
+
+## ADR-033 — secure operational foundations
+
+Proposed (2026-12-02). Fail-closed future environments, disabled remote operator,
+non-root locked packaging, bounded private telemetry and fictional native
+backup/restore verification. No deployment or commercial activation approval.
+See [ADR-033](adr/ADR-033-secure-operational-foundations.md).

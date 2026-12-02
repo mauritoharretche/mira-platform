@@ -1,0 +1,19 @@
+# Placeholders only. Never run against an existing database using these values.
+MIRA_ENVIRONMENT=staging
+DJANGO_SETTINGS_MODULE=config.settings.staging
+DJANGO_SECRET_KEY=<inject-unique-random-secret-at-runtime>
+POSTGRES_DB=<explicit-environment-database-name>
+MIRA_EXPECTED_DATABASE=<same-explicit-environment-database-name>
+POSTGRES_USER=<least-privilege-runtime-role>
+POSTGRES_PASSWORD=<inject-unique-random-database-secret-at-runtime>
+POSTGRES_HOST=<private-database-dns>
+POSTGRES_PORT=5432
+MIRA_DATABASE_SSLMODE=verify-full
+MIRA_DATABASE_CA=/run/config/database-ca.crt
+MIRA_ALLOWED_HOSTS=<approved-public-host>,127.0.0.1
+MIRA_PUBLIC_ORIGIN=https://<approved-public-host>
+MIRA_PROXY_MODE=exact-ip
+MIRA_TRUSTED_PROXY_IPS=<exact-trusted-peer-ip>
+MIRA_HSTS_SECONDS=31536000
+MIRA_LOG_LEVEL=INFO
+MIRA_OPERATOR_ENABLED=0
