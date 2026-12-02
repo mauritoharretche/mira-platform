@@ -24,7 +24,7 @@ def connection_parameters():
     # the existing native/financial guard source identity, retaining all metadata checks.
     module = os.environ.get("DJANGO_SETTINGS_MODULE")
     if module == "config.settings.test":
-        if db["NAME"] != "test_mira" or db.get("TEST", {}).get("NAME") != "test_mira" or db["HOST"] not in {"localhost", "127.0.0.1", "::1"} or str(db["PORT"]) != "55432":
+        if db["NAME"] != "test_mira" or db.get("TEST", {}).get("NAME") != "test_mira" or db["HOST"] not in {"localhost", "127.0.0.1", "::1"} or str(db["PORT"]) not in {"5432", "55432"}:
             raise ValueError("Unsafe test health destination")
     elif module in {"config.settings.staging", "config.settings.production"}:
         if db["NAME"] != settings.MIRA_EXPECTED_DATABASE or options.get("sslmode") != "verify-full":

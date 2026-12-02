@@ -2,9 +2,12 @@
 import io
 import json
 import logging
+import os
 import tempfile
+from copy import deepcopy
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpResponse
@@ -118,10 +121,96 @@ class DeploymentContractTests(SimpleTestCase):
     def test_native_settings_override_keeps_strict_readiness_source_identity(self):
         from django.conf import settings
         from system import health
-        with override_settings(DEBUG=False), patch.object(health.psycopg.AsyncConnection, "connect") as connect:
-            self.assertIsNone(settings.SETTINGS_MODULE)
-            parameters = health.connection_parameters()
-            self.assertEqual(parameters["dbname"], "test_mira")
-            self.assertEqual(parameters["host"], "127.0.0.1")
-            self.assertEqual(str(parameters["port"]), "55432")
-            connect.assert_not_called()
+        for port in ("5432", "55432"):
+            for host in ("127.0.0.1", "localhost", "::1"):
+                with self.subTest(port=port, host=host), override_settings(DEBUG=False):
+                    self.assertIsNone(settings.SETTINGS_MODULE)
+                    parameters = self.health_destination({"PORT": port, "HOST": host})
+                    self.assertEqual(parameters["dbname"], "test_mira")
+                    self.assertEqual(parameters["host"], host)
+                    self.assertEqual(str(parameters["port"]), port)
+
+    def health_destination(self, changes=None, *, module="config.settings.test", ambient=None, expected_error=None):
+        """Synthetic metadata only; neither driver may open any destination."""
+        from system import health
+        destination = {"ENGINE": "django.db.backends.postgresql", "NAME": "test_mira",
+                       "TEST": {"NAME": "test_mira"}, "HOST": "127.0.0.1", "PORT": "55432",
+                       "USER": "fictional_health", "PASSWORD": "", "OPTIONS": {}}
+        destination.update(deepcopy(changes or {}))
+        environment = {"DJANGO_SETTINGS_MODULE": module, **{key: "" for key in (
+            "PGSERVICE", "PGSERVICEFILE", "PGDATABASE", "PGHOST", "PGPORT", "PGOPTIONS")}, **(ambient or {})}
+        with patch.dict(os.environ, environment), patch.object(health, "connections", {
+            "default": SimpleNamespace(settings_dict=destination)
+        }), patch.object(health.psycopg.AsyncConnection, "connect") as async_connect, patch.object(health.psycopg, "connect") as sync_connect:
+            if expected_error:
+                with self.assertRaisesRegex(ValueError, expected_error):
+                    health.connection_parameters()
+                self.assertFalse(health.database_ready())
+                result = None
+            else:
+                result = health.connection_parameters()
+            async_connect.assert_not_called()
+            sync_connect.assert_not_called()
+            return result
+
+    def test_native_readiness_rejects_unsafe_destination_metadata_without_connection(self):
+        cases = [
+            ({"PORT": port}, "Unsafe test health destination") for port in ("5433", "0", "65536", "", "5432,55432")
+        ] + [
+            ({"HOST": host}, "Unsafe test health destination") for host in ("db.internal", "0.0.0.0", "127.0.0.1.invalid", "/tmp")
+        ] + [
+            ({"NAME": "mira"}, "Unsafe test health destination"),
+            ({"TEST": {"NAME": "other"}}, "Unsafe test health destination"),
+            ({"TEST": {}}, "Unsafe test health destination"),
+            ({"ENGINE": "django.db.backends.sqlite3"}, "Unsupported health destination"),
+            ({"TEST": {"NAME": "test_mira", "MIRROR": "other"}}, "Unsupported health destination"),
+        ] + [
+            ({"OPTIONS": {key: "unreviewed"}}, "Health destination override refused")
+            for key in ("service", "host", "port", "dbname", "options")
+        ]
+        for changes, error in cases:
+            with self.subTest(changes=changes):
+                self.health_destination(changes, expected_error=error)
+
+    def test_native_readiness_rejects_extra_alias_ambient_routing_and_unknown_settings(self):
+        from django.conf import settings
+        with patch.dict(settings.DATABASES, {"unreviewed": {}}):
+            self.health_destination(expected_error="Unsupported health routing")
+        for key in ("PGSERVICE", "PGSERVICEFILE", "PGDATABASE", "PGHOST", "PGPORT", "PGOPTIONS"):
+            with self.subTest(ambient=key):
+                self.health_destination(ambient={key: "unreviewed"}, expected_error="Ambient health routing refused")
+        for module in ("", "config.settings.unreviewed"):
+            with self.subTest(module=module):
+                self.health_destination(module=module, expected_error="Unknown health environment")
+
+    def test_operational_readiness_retains_its_separate_loopback_port_contract(self):
+        module = "config.settings.operational_test"
+        self.assertEqual(self.health_destination(module=module)["port"], "55432")
+        for changes in ({"PORT": "5432"}, {"HOST": "localhost"}, {"NAME": "other"}):
+            with self.subTest(changes=changes):
+                self.health_destination(changes, module=module, expected_error="Unsafe drill health destination")
+
+    def test_deployment_readiness_retains_expected_database_and_verified_tls(self):
+        for module in ("config.settings.staging", "config.settings.production"):
+            with self.subTest(module=module), override_settings(MIRA_EXPECTED_DATABASE="fictional_runtime"):
+                valid = {"NAME": "fictional_runtime", "HOST": "db.internal", "PORT": "5432", "OPTIONS": {"sslmode": "verify-full"}}
+                self.assertEqual(self.health_destination(valid, module=module)["dbname"], "fictional_runtime")
+                for changes in ({"NAME": "other"}, {"OPTIONS": {"sslmode": "prefer"}}, {"OPTIONS": {}}):
+                    self.health_destination({**valid, **changes}, module=module, expected_error="Deployment health identity mismatch")
+
+    def test_readiness_requires_actual_database_and_operational_drill_identity(self):
+        import asyncio
+        from system import health
+        for row, expected in ((("test_mira", "fictional-drill"), True),
+                              (("other", "fictional-drill"), False),
+                              (("test_mira", "other-drill"), False), (("test_mira", None), False)):
+            with self.subTest(row=row), patch.object(health.psycopg.AsyncConnection, "connect", new_callable=AsyncMock) as connect:
+                connection = connect.return_value.__aenter__.return_value
+                connection.cursor = MagicMock()
+                cursor = connection.cursor.return_value.__aenter__.return_value
+                cursor.fetchone.return_value = row
+                self.assertEqual(asyncio.run(health._probe({"dbname": "test_mira"}, "test_mira", "fictional-drill")), expected)
+                cursor.execute.assert_awaited_once_with("SELECT current_database(), current_setting('mira.ops01_drill_id', true)")
+        with patch.object(health, "connection_parameters", return_value={"dbname": "test_mira"}), patch.object(health, "_probe", new_callable=AsyncMock, return_value=True) as probe, override_settings(MIRA_OPS_DRILL_ID="fictional-drill"):
+            self.assertTrue(health.database_ready())
+            probe.assert_awaited_once_with({"dbname": "test_mira"}, "test_mira", "fictional-drill")
