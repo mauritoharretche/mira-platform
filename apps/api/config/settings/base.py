@@ -35,6 +35,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "system.observability.RequestTelemetryMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "system.http.OperatorResponseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",

@@ -27,7 +27,7 @@ class HealthEndpointTests(TestCase):
         self.assertEqual(response.json(), {"status": "ok"})
 
     def test_readiness_hides_database_failure_details(self) -> None:
-        with patch.object(connections["default"], "cursor", side_effect=DatabaseError("private")):
+        with patch("system.health.psycopg.AsyncConnection.connect", side_effect=__import__("psycopg").OperationalError("private")):
             response = self.client.get("/api/v1/health/ready/")
 
         self.assertEqual(response.status_code, 503)

@@ -1,10 +1,10 @@
 # ADR-032: Simulated POS peripherals and same-origin recovery
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-01
 - Human owner: Mauro Harretche
 - Technical owner: MIRA engineering
-- Local architecture/implementation: authorized by the consolidated POS-03 mandate. Formal ADR acceptance and exact-manifest publication remain separate.
+- Local architecture/implementation: authorized by the consolidated POS-03 mandate. Formal technical acceptance was authorized under OPS-01 and verified against merged POS-03 on 2026-12-02. Exact-manifest publication and operational activation remain separate.
 
 ## Context and decision
 

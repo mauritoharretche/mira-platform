@@ -271,6 +271,17 @@ class Lease:
             if previous:
                 state = json.loads(previous)
                 require(state.get("state") == "closed", "Previous teardown unverified; human review required")
+                if "ops01_recovery" in state:
+                    recovery = state["ops01_recovery"]
+                    require(state.get("purpose") == "ops01-infrastructure-drill" and isinstance(recovery, dict), "Unknown recovery purpose")
+                    receipt_path = Path(recovery["receipt"])
+                    private_directory(receipt_path.parent)
+                    receipt = read_state(receipt_path)
+                    require(receipt.get("action") == "recover_ops01_drill" and receipt.get("result") == "closed"
+                            and receipt.get("record_sha256") == hashlib.sha256(previous).hexdigest()
+                            and receipt.get("original_sha256") == recovery.get("original_sha256")
+                            and receipt.get("lease_inode") == metadata.st_ino and receipt.get("lease_device") == metadata.st_dev
+                            and receipt.get("lease_uid") == metadata.st_uid, "Incomplete or mismatched drill recovery")
         except Exception:
             os.close(self.fd)
             self.fd = None

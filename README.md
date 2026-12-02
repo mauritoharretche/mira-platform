@@ -49,3 +49,11 @@ See [operator cash](docs/engineering/operator-cash.md), [peripherals and recover
 ## Maintainers
 
 Repository owner and collaborators are listed in GitHub repository settings. Do not publish personal contact information in this README.
+
+## OPS-01 operational foundation (local candidate)
+
+See [environment/packaging verification](docs/engineering/operational-foundation.md)
+and [recovery/security runbooks](docs/engineering/recovery-and-security.md).
+Future deployment settings fail closed and keep the operator disabled. Non-root
+local images and a native fictional restore drill do not authorize deployment,
+non-test migrations or real commercial operation. ADR-033 remains Proposed.

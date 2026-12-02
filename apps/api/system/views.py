@@ -1,4 +1,5 @@
-from django.db import DatabaseError, connections
+from system.health import database_ready
+from system.observability import event
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -16,9 +17,8 @@ class ReadinessView(APIView):
     permission_classes: list = []
 
     def get(self, request):
-        try:
-            with connections["default"].cursor() as cursor:
-                cursor.execute("SELECT 1")
-        except DatabaseError:
-            return Response({"status": "unavailable"}, status=503)
-        return Response({"status": "ok"})
+        ready = database_ready()
+        event("database_probe", outcome="available" if ready else "unavailable")
+        response = Response({"status": "ok" if ready else "unavailable"}, status=200 if ready else 503)
+        response["Cache-Control"] = "no-store"
+        return response
