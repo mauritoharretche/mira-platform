@@ -3,6 +3,14 @@ from django.contrib.auth import get_user_model
 from .contracts import AccessDenied, ActorContext, AuthenticationRequired, Capability
 
 _REQUIRED_PERMISSIONS = {
+    Capability.POS_PERIPHERAL_MANAGE: ("pos.manage_peripheral",),
+    Capability.POS_PERIPHERAL_READ: ("pos.read_peripheral",),
+    Capability.POS_CAPTURE: ("pos.capture_measurement",),
+    Capability.POS_PRINT: ("pos.print_receipt",),
+    Capability.POS_OUTPUT_RESOLVE: ("pos.resolve_peripheral",),
+    Capability.POS_DRAWER: ("pos.open_drawer",),
+    Capability.CATALOG_PLU: ("catalog.manage_pos_lookup",),
+
     Capability.POS_REGISTER_ADMIN: ("pos.manage_register",),
     Capability.POS_SESSION_OPEN: ("pos.open_cash_session",),
     Capability.POS_SESSION_READ: ("pos.read_cash_session",),

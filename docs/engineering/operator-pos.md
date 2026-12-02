@@ -47,7 +47,7 @@ Money is ARS, at most 999999999999.99 per line/total. Catalog rounds each line o
 
 ## Isolation, migrations and recovery
 
-Confirming stock consumption is additionally guarded by exact `config.settings.test`, a single PostgreSQL default alias, configured/effective `test_mira`, no routing/mirror override and SQL `current_database()`. Unsafe metadata is rejected before any connection. Only the authorized native Django runner may migrate its isolated test database. Existing destination guards, exclusive lease, fictional fixtures, native lifecycle, login budget of 30/60s, workers=1 and retries=0 remain intact. Native E2E now reserves 22 logins for each existing project and waits only for the real budget window when necessary.
+Confirming stock consumption is additionally guarded by exact `config.settings.test`, a single PostgreSQL default alias, configured/effective `test_mira`, no routing/mirror override and SQL `current_database()`. Unsafe metadata is rejected before any connection. Only the authorized native Django runner may migrate its isolated test database. Existing destination guards, exclusive lease, fictional fixtures, native lifecycle, login budget of 30/60s, workers=1 and retries=0 remain intact. Native E2E now reserves 29 logins for each existing project (26 scenarios and three explicit recovery re-authentications) and waits only for the real budget window when necessary.
 
 The new POS migration creates quotations/sales/lines; Audit adds POS attribution and Variant activation support; Catalog adds the independent activation flag and discovery indexes. Historical EACH records, prices, quantities and movements are not rewritten. Existing Variants retain their previous registered status with activation true; this alone never implies commercial eligibility or production authorization. Non-test rollout requires separately approved backup, migration, operational enablement and reconciliation. A future rollback must preserve sales, quotes and ledger/Audit history; use a reviewed forward change instead of destructive database reversal.
 
@@ -58,3 +58,7 @@ The settings source is checked through `DJANGO_SETTINGS_MODULE`, matching the na
 ## Subsequent local settlement extension
 
 POS-02 adds separately authorized isolated cash sessions, local simulated tenders, returns and reconciliation; see [operator cash workflow](operator-cash.md) and ADR-031. The POS-01 unsettled behavior above remains historical. Existing sales are not silently settled. Its confirmation route additionally requires the denied-by-default legacy compatibility capability and cannot bypass ordinary cashier session/tender controls. New local settlement is not provider payment or fiscal confirmation.
+
+## Peripheral-assisted isolated operation
+
+POS-03 introduces explicitly reviewed fresh captures (manual or simulated device), bounded scanner input, Catalog-owned PLUs, immutable non-fiscal receipts and separate simulated output history. See [peripheral and recovery workflow](operator-peripherals.md). The technical capture lifetime is 120 seconds with at most five seconds future tolerance; it is checked at quotation and confirmation, independently of quote expiry. Expiry or disconnection requires explicit new capture and review. Financial uncertainty persists across same-origin tabs and actor changes; never clear storage or resend blindly.

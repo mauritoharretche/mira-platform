@@ -5,7 +5,7 @@ export type PosProduct = { variant_id: string; product_name: string; variant_lab
   sale_unit: "EACH" | "G" | "KG" | null; accounting_unit: "EACH" | "G" | null; price_amount: string | null;
   price_basis: "PER_VARIANT" | "PER_KG" | null; available_quantity: string; eligible: boolean; unavailable_reasons: string[] };
 export type CartLine = { variant_id: string; quantity: string; unit: "EACH" | "G" | "KG";
-  measurement: null | { net: string; unit: "G" | "KG"; source: "manual"; measured_at: string; resolution: string; gross: string | null; tare: string | null } };
+  measurement: null | { net: string; unit: "G" | "KG"; source: "manual"|"device"; capture_id?:string; measured_at: string; resolution: string; gross: string | null; tare: string | null } };
 export type QuotedLine = PosProduct & CartLine & { amount_ars: string; price_revision_id: string; measurement_version: string; rounding: string; line_id?:string };
 export type Quote = { id: string; state: "QUOTED" | "CANCELLED" | "COMMITTED" | "EXPIRED"; lines: QuotedLine[]; total_ars: string; currency: "ARS"; created_at: string; expires_at: string };
 export type Sale = { id: string; operation_id: string; quote_id: string; state: "COMMITTED_UNSETTLED"|"COMMITTED_LOCALLY_SETTLED"; settlement: "UNSETTLED"|"LOCAL_SIMULATED";
@@ -51,7 +51,7 @@ function validLine(l: QuotedLine): boolean {
   const base=normalized===null?null:quantityBase(normalized,accounting);
   if (base===null || base<=0n || l.accounting_unit!==accounting) return false;
   if (l.unit==="EACH") return l.price_basis==="PER_VARIANT" && l.measurement===null;
-  return l.price_basis==="PER_KG" && l.measurement?.source==="manual" && l.measurement.unit===l.unit
+  return l.price_basis==="PER_KG" && (l.measurement?.source==="manual" || l.measurement?.source==="device"&&uuid.test(l.measurement.capture_id??"")) && l.measurement.unit===l.unit
     && l.measurement.net===l.quantity && validMeasurementTimestamp(l.measurement.measured_at);
 }
 function kgToGrams(s:string):string|null {

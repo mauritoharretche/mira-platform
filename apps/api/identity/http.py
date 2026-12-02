@@ -19,6 +19,14 @@ from .contracts import AccessDenied, AuthenticationRequired, Capability
 from .login_throttle import LoginThrottled, reserve_login_attempt
 
 _SURFACE_CAPABILITIES = (
+    Capability.POS_PERIPHERAL_MANAGE,
+    Capability.POS_PERIPHERAL_READ,
+    Capability.POS_CAPTURE,
+    Capability.POS_PRINT,
+    Capability.POS_OUTPUT_RESOLVE,
+    Capability.POS_DRAWER,
+    Capability.CATALOG_PLU,
+
     Capability.SET_VARIANT_ACTIVE,
     Capability.POS_REGISTER_ADMIN, Capability.POS_SESSION_OPEN, Capability.POS_SESSION_READ, Capability.POS_SETTLE,
     Capability.POS_CASH_MOVE, Capability.POS_RETURN, Capability.POS_COUNT, Capability.POS_CLOSE,
@@ -99,7 +107,7 @@ def session_status(request):
         except (AccessDenied, AuthenticationRequired):
             continue
         capabilities.append(capability.value)
-    return JsonResponse({"authenticated": True, "capabilities": capabilities})
+    return JsonResponse({"authenticated": True, "capabilities": capabilities, "actor_id": str(request.user.pk)})
 
 
 @require_POST

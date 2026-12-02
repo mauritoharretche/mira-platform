@@ -22,6 +22,7 @@ from inventory.quantities import parse_quantity, format_quantity, convert_mass
 
 from .contracts import CartLine, MAX_LINES, MAX_MONEY, QUOTE_SECONDS, PosConflictError, PosNotFoundError, PosValidationError
 from .models import Sale, SaleLine, SaleQuote
+from .peripherals import claim_measurement, validate_quote_measurements
 
 
 def _uuid(value):
@@ -86,10 +87,9 @@ def _line(actor, line, v, stock):
         base=parse_quantity(normalized,"G",positive=True)
         quantity=convert_mass(normalized,from_unit="G",to_unit=line.unit.value)
         m=line.measurement
-        if not isinstance(m, MassMeasurement) or m.source!="manual" or m.unit is not line.unit or m.net!=Decimal(quantity): raise PosValidationError("Explicit matching manual measurement required")
-        m.validate()
-        if m.measured_at>timezone.now()+timedelta(minutes=1): raise PosValidationError("Measurement timestamp is in the future")
-        measurement={"net":quantity,"unit":m.unit.value,"source":"manual","resolution":str(m.resolution),
+        if not isinstance(m, MassMeasurement) or m.source not in {"manual","device"} or m.unit is not line.unit or m.net!=Decimal(quantity): raise PosValidationError("Explicit matching measurement required")
+        capture = claim_measurement(actor=actor, variant_id=v.variant_id, measurement=m, quote_id=None)
+        measurement={"net":quantity,"unit":m.unit.value,"source":m.source,"capture_id":str(capture.pk),"validity":"VALID","provenance":capture.data.get("provenance","MANUAL"),"physically_verified":False,"device_id":str(capture.device_id) if capture.device_id else None,"device_version":str(capture.device_version) if capture.device_id else None,"stable":capture.data.get("stable"),"resolution":str(m.resolution),
             "measured_at":m.measured_at.isoformat(),"actor_id":actor.actor_id,
             "gross":str(m.gross) if m.gross is not None else None,"tare":str(m.tare) if m.tare is not None else None}
     if base>stock.available: raise PosConflictError("Insufficient eligible unreserved stock")
@@ -114,6 +114,9 @@ def quote_sale(*, principal: object, lines: tuple[CartLine, ...]) -> dict:
         total=sum((Decimal(l['amount_ars']) for l in rows),Decimal(0))
     if total>Decimal(MAX_MONEY): raise PosValidationError("Sale monetary overflow")
     quote=SaleQuote.objects.create(actor_id=actor.actor_id,snapshot={"lines":rows,"total_ars":format(total,".2f"),"currency":"ARS"},expires_at=timezone.now()+timedelta(seconds=QUOTE_SECONDS))
+    from .models import MeasurementCapture
+    for line in rows:
+        if line["measurement"]:MeasurementCapture.objects.filter(pk=UUID(line["measurement"]["capture_id"])).update(quote=quote)
     audit_application.record_pos_event(actor=actor,event_id=uuid4(),quote_id=quote.pk,sale_id=None,action="pos.quoted")
     return _quote_snapshot(quote)
 
@@ -190,6 +193,7 @@ def _commit_quote(*, principal, actor, operation_id, quote_id, settled):
             lines.append(ReservationLine(v.variant_id,int(line['base_quantity']),InventoryUnit(line['accounting_unit'])))
     if total>Decimal(MAX_MONEY) or format(total,'.2f')!=q.snapshot['total_ars']:raise PosConflictError("Quote totals changed")
     if q.expires_at<=timezone.now():raise PosConflictError("Quote expired while acquiring commercial locks")
+    validate_quote_measurements(q, consume=True)
     sale_id=uuid4()
     consumer = inventory_sales.consume_for_settlement if settled else inventory_sales.consume_for_sale
     consumed=consumer(principal=principal,operation_id=operation_id,sale_id=sale_id,lines=tuple(lines))

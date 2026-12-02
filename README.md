@@ -2,7 +2,7 @@
 
 MIRA Platform is a modular retail management platform under active development.
 
-> **Status:** Local operational increments for Catalog, Inventory and Procurement are implemented. Production operation, external integrations, deployment and non-test migrations require separate approval.
+> **Status:** Local operational increments for Catalog, Inventory, Procurement and isolated POS are implemented. POS-03 adds explicitly simulated peripherals and interruption recovery; no physical hardware interoperability is verified. Production operation, external integrations, deployment and non-test migrations require separate approval.
 
 ## Repository goals
 
@@ -36,7 +36,15 @@ This repository is public, but **no open-source license has been selected yet**.
 
 ## Development status
 
-The Django/Next.js operator workspace includes products, variants, pricing, measurement declarations, stock adjustments, purchase receipts, lots and physical locations. INV-03 adds commercial availability and transactional reservations for future Orders/POS integration; it does not implement sales. See [commercial inventory](docs/engineering/commercial-inventory.md) and the [decision log](docs/architecture/decision-log.md). Database-backed local verification remains isolated to `test_mira` with fictional data.
+The Django/Next.js modular operator workspace includes products, variants, exact ARS pricing, commercial measurement declarations, physical stock, lots/locations, FEFO eligibility, measured reservations, counts/losses and purchase receipts. Inventory remains the sole stock writer.
+
+- **POS-01 (integrated):** authoritative quotations, mixed EACH/G/KG lines, historical commercial snapshots and atomic isolated stock consumption. Legacy unsettled confirmation has a separate default-denied compatibility permission.
+- **POS-02 (integrated):** assigned registers, cash sessions, exact mixed local tenders/change, atomic settlement, append-only cash ledger, partial/full returns, quarantine handling, blind count and reviewed close. All tender/refund records are fictional local simulations, not provider confirmations or fiscal documents.
+- **POS-03 (local implementation; publication/CI pending):** explicit keyboard-wedge scanning, bounded fictional PLU/variable-measure profiles, fresh reviewed measurements, simulated peripheral diagnostics/output jobs, immutable internal receipts/reprints, same-origin cross-tab financial recovery and bounded local performance evidence. Physical devices, scale protocols and legal metrology remain unverified.
+
+**All financial and simulated peripheral operator commands remain server-side isolated to `test_mira`, with fictional data and the native connection/lifecycle guards.** No environment switch alone enables real trade. There are no real payment/refund providers, fiscal issuance, offline settlement, hardware commands, production deployment or authorization for non-test migrations.
+
+See [operator cash](docs/engineering/operator-cash.md), [peripherals and recovery](docs/engineering/operator-peripherals.md), [commercial inventory](docs/engineering/commercial-inventory.md) and the [decision log](docs/architecture/decision-log.md). Production settings, staging, backups/restores, staff lifecycle/MFA, security validation, physical stock acceptance, returned-stock inspection/release, actual hardware POC and fiscal/metrological acceptance remain future work. Local tests and viewport checks do not certify production capacity or WCAG conformance.
 
 ## Maintainers
 

@@ -55,3 +55,5 @@ class SaleLine(models.Model):
 # Imported models belong to this POS app; definitions are separated for reviewability.
 from .financial_models import (CashRegister, CashSession, FinancialOperation, SaleSettlement,
     TenderAllocation, CashLedgerEntry, SaleReturn, ReturnLine, RefundAllocation, CashCount, SessionClosing)  # noqa: E402,F401
+from .peripheral_models import (PeripheralDevice, MeasurementCapture, InternalReceipt, PeripheralCommand,
+    PeripheralJob, PeripheralJobEvent, VariableLabelProfile)  # noqa: E402,F401

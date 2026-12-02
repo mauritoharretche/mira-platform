@@ -1,3 +1,4 @@
+from pos.peripheral_http import (DevicesView, DeviceConnectionView, CaptureView, ReceiptView, OutputView, ResolveOutputView, PeripheralOperationView, PosLookupView, LabelProfilesView, ScanView)
 from pos.http import (FinancialHistoryView, ReturnPreviewView, RegistersView, CashSessionsView, CashSessionView, CashMovementsView, CashCountsView, CashCloseView, SettlementsView, ReturnsView, FinancialOperationView, SaleFinancialsView, ReturnLocationsView)
 from pos.http import DiscoveryView, QuotesView, QuoteView, SalesView, SaleView, OperationView
 from catalog.http import VariantActiveView
@@ -16,6 +17,17 @@ from procurement.http import (ConfirmOrderView, OrderView, OrdersView, ReceiptOp
 from inventory.count_http import CountsView, CountView, ObservationView, ReviewCountView, CompleteCountView, LossView, PhysicalOperationView
 
 urlpatterns = [
+    path("api/v1/operator/pos/peripherals", DevicesView.as_view(), name="operator-peripherals"),
+    path("api/v1/operator/pos/peripherals/<str:device_id>/connection", DeviceConnectionView.as_view(), name="operator-device-connection"),
+    path("api/v1/operator/pos/measurements", CaptureView.as_view(), name="operator-measurements"),
+    path("api/v1/operator/pos/sales/<str:sale_id>/receipt", ReceiptView.as_view(), name="operator-internal-receipt"),
+    path("api/v1/operator/pos/outputs", OutputView.as_view(), name="operator-outputs"),
+    path("api/v1/operator/pos/outputs/<str:job_id>/resolve", ResolveOutputView.as_view(), name="operator-output-resolution"),
+    path("api/v1/operator/pos/peripheral-operations/<str:operation_id>", PeripheralOperationView.as_view(), name="operator-peripheral-operation"),
+    path("api/v1/operator/catalog/pos-lookups", PosLookupView.as_view(), name="operator-pos-lookup"),
+    path("api/v1/operator/pos/label-profiles", LabelProfilesView.as_view(), name="operator-label-profiles"),
+    path("api/v1/operator/pos/scans", ScanView.as_view(), name="operator-pos-scan"),
+
     path("api/v1/operator/pos/registers", RegistersView.as_view()),
     path("api/v1/operator/pos/sessions", CashSessionsView.as_view()),
     path("api/v1/operator/pos/sessions/<str:session_id>", CashSessionView.as_view()),

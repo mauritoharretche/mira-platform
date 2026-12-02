@@ -145,3 +145,14 @@ class VariantMeasurementSpec(models.Model):
                 name="catalog_measurement_net_valid",
             ),
         ]
+
+
+class PosLookupIdentifier(models.Model):
+    """An explicit namespaced lookup, not an assumed international PLU format."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    token = models.CharField(max_length=40, unique=True, db_collation='C')
+    variant = models.ForeignKey(Variant, on_delete=models.PROTECT)
+    actor_id = models.CharField(max_length=128)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        permissions = [('manage_pos_lookup','Can register explicit POS lookup identifiers')]

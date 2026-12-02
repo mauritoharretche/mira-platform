@@ -101,3 +101,8 @@ def set_variant_active(*, principal: object, variant_id: UUID, is_active: bool, 
             before = v.is_active; v.is_active = is_active; v.save(update_fields=["is_active", "updated_at"])
             audit_application.record_variant_active_changed(actor=actor, variant_id=v.pk, previous_is_active=before, new_is_active=is_active)
     return is_active
+
+
+def capture_variant(*, principal, variant_id):
+    require_capability(principal=principal, capability=Capability.POS_CAPTURE)
+    return _snapshots((variant_id,), lock=False)[0]
