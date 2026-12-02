@@ -21,6 +21,7 @@ async function add(page:Page,sku:string,quantity:string,unit:'EACH'|'G'){
  const search=page.getByLabel('Código de barras exacto, SKU o comienzo del nombre',{exact:true});await search.fill(sku);await search.press('Enter');
  await page.getByRole('button',{name:`Elegir ${sku}`,exact:true}).click();const form=page.getByRole('form',{name:'Cantidad para carrito'});
  await form.getByLabel('Unidad de transacción',{exact:true}).selectOption(unit);await form.getByLabel('Cantidad',{exact:true}).fill(quantity);
+ if(unit!=="EACH"){await form.getByRole("button",{name:"Capturar nueva medición para revisión",exact:true}).click();await form.getByRole("checkbox",{name:"Revisé esta nueva medición y su origen",exact:true}).check();}
  await form.getByRole('button',{name:'Agregar o actualizar línea',exact:true}).click();
 }
 async function quote(page:Page){

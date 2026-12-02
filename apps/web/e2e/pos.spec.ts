@@ -23,7 +23,8 @@ async function add(page:Page,sku:string,quantity:string,unit:"EACH"|"KG"){
   await expect(form.getByLabel("Unidad de transacción",{exact:true})).toBeFocused();
   await form.getByLabel("Unidad de transacción",{exact:true}).press("Shift+Tab");
   await expect(form.getByLabel("Cantidad",{exact:true})).toBeFocused();
-  await form.getByRole("button",{name:"Agregar o actualizar línea",exact:true}).click();
+  if(unit!=="EACH"){await form.getByRole("button",{name:"Capturar nueva medición para revisión",exact:true}).click();await form.getByRole("checkbox",{name:"Revisé esta nueva medición y su origen",exact:true}).check();}
+ await form.getByRole("button",{name:"Agregar o actualizar línea",exact:true}).click();
 }
 async function quote(page:Page){
   await page.getByRole("button",{name:"Cotizar carrito",exact:true}).click();
@@ -88,6 +89,7 @@ test("pos-journey",async({page},info)=>{
     await expect(page.getByRole("region",{name:"Cotización del servidor"})).toHaveCount(0);
     expect(posts).toBe(1);
   }finally{await page.unroute("**/api/v1/operator/pos/sales");}
+  await page.getByRole("button",{name:`Editar POS-${project}-MASS`,exact:true}).click();const recapture=page.getByRole("form",{name:"Cantidad para carrito"});await expect(recapture.getByLabel("Unidad de transacción",{exact:true})).toHaveValue("KG");await expect(recapture.getByLabel("Cantidad",{exact:true})).toHaveValue("0.245001");await expect(recapture.getByLabel("Resolución declarada",{exact:true})).toHaveValue("0.000001");await recapture.getByRole("button",{name:"Capturar nueva medición para revisión",exact:true}).click();await recapture.getByRole("checkbox",{name:"Revisé esta nueva medición y su origen",exact:true}).check();await recapture.getByRole("button",{name:"Agregar o actualizar línea",exact:true}).click();
   q=await quote(page);await expect(q.getByRole("checkbox")).not.toBeChecked();
   await q.getByRole("checkbox").check();
   await q.getByRole("button",{name:"Confirmar consumo sin liquidar",exact:true}).click();

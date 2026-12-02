@@ -21,7 +21,7 @@ class IdentitySurfaceTests(SimpleTestCase):
 
         self.assertCountEqual(
             leaf_routes(get_resolver()),
-            ["api/v1/operator/pos/registers", "api/v1/operator/pos/sessions",
+            ["api/v1/operator/pos/peripherals", "api/v1/operator/pos/peripherals/<str:device_id>/connection", "api/v1/operator/pos/measurements", "api/v1/operator/pos/sales/<str:sale_id>/receipt", "api/v1/operator/pos/outputs", "api/v1/operator/pos/outputs/<str:job_id>/resolve", "api/v1/operator/pos/peripheral-operations/<str:operation_id>", "api/v1/operator/catalog/pos-lookups", "api/v1/operator/pos/label-profiles", "api/v1/operator/pos/scans", "api/v1/operator/pos/registers", "api/v1/operator/pos/sessions",
              "api/v1/operator/pos/sessions/<str:session_id>", "api/v1/operator/pos/sessions/<str:session_id>/movements",
              "api/v1/operator/pos/sessions/<str:session_id>/counts", "api/v1/operator/pos/sessions/<str:session_id>/close",
              "api/v1/operator/pos/settlements", "api/v1/operator/pos/returns", "api/v1/operator/pos/financial-operations/<str:operation_id>",

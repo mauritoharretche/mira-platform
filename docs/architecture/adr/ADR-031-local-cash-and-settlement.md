@@ -1,10 +1,10 @@
 # ADR-031: Isolated cash sessions, local settlement and returns
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-30
 - Human owner: Mauro Harretche
 - Technical owner: MIRA engineering
-- Local architecture and implementation: explicitly authorized by the grouped POS-02 mandate. Formal ADR acceptance is separate.
+- Accepted by the maintainer on 2026-12-01 under the consolidated POS-03 mandate after review against merged POS-02 (PR #33). Acceptance does not authorize publication, deployment, real trade or non-test migrations.
 
 ## Context and ownership
 

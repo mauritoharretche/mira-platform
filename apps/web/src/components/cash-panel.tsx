@@ -24,7 +24,7 @@ export function CashPanel({engine,blocked}:{engine:CashEngine;blocked:boolean}){
  return <>
   {engine.error&&<p role="alert">{engine.error}</p>}{engine.status&&<p role="status">{engine.status}</p>}
   {engine.serialized&&<section className="notice" aria-label="Operación financiera pendiente"><h2>Resultado financiero pendiente de verificar</h2><p>No reenvíes. La ausencia en una consulta no prueba que falló. Conservamos el bloqueo incluso después de recargar.</p>
-   {engine.pending?<><p>Operación <code>{engine.pending.operationId}</code></p><button disabled={engine.busy||!can("recover_financial_operation")} onClick={()=>void engine.recover()}>Consultar operación financiera</button></>:<p>No se pudo leer la identidad guardada. Solicitá revisión; no se habilitará otra escritura.</p>}
+   {engine.pending?<><p>Operación <code>{engine.pending.operationId}</code></p><button disabled={engine.busy||!can("recover_financial_operation")} onClick={()=>void engine.recover()}>Consultar operación financiera</button></>:<p>La operación pertenece a otro contexto o no se pudo leer. Volvé al operador responsable o solicitá revisión autorizada; no borres el almacenamiento ni reenvíes.</p>}
   </section>}
   <section className="panel cash-session" aria-label="Sesión de caja"><div className="workspace-heading"><p className="eyebrow">Caja local · Datos ficticios</p><h2>Sesión y fondo de caja</h2><p>El fondo inicial se registra una sola vez. Los medios no efectivos son simulaciones sin verificación externa.</p></div>
    {can("read_cash_session")&&<><button disabled={engine.busy} onClick={()=>void engine.read(async()=>{const [r,s]=await Promise.all([cashApi.registers(),cashApi.sessions()]);setRegisters(r.items);setSessions(s.items);})}>Consultar cajas y sesiones</button>

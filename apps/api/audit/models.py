@@ -362,3 +362,14 @@ class PosFinancialAuditEntry(models.Model):
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(action__in=["register.saved", "session.opened", "sale.settled", "cash.deposited", "cash.withdrawn", "sale.returned", "session.counted", "session.closed"]), name="audit_pos_financial_action"),
             models.CheckConstraint(condition=GreaterThan(Length(Trim("actor_id")), 0), name="audit_pos_financial_actor")]
+
+
+class PosOperationalAuditEntry(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    event_id = models.UUIDField(unique=True)
+    subject_id = models.UUIDField()
+    actor_id = models.CharField(max_length=128)
+    action = models.CharField(max_length=48)
+    occurred_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(action__in=['catalog.plu_registered','peripheral.configured','peripheral.connection','measurement.captured','receipt.created','output.requested','output.resolved','label.configured']),name='audit_pos_operational_action')]

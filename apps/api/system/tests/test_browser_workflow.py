@@ -1,6 +1,6 @@
 """Browser lifecycle belongs exclusively to the native isolated Django runner."""
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta
 from io import StringIO
@@ -64,12 +64,13 @@ _BROWSER_CASES = {
     "measured.spec.ts": frozenset({"measured-journey"}),
     "pos.spec.ts": frozenset({"pos-journey", "pos-lost"}),
     "cash.spec.ts": frozenset({"cash-journey", "cash-lost"}),
+    "hardware.spec.ts": frozenset({"hardware-journey", "hardware-recovery"}),
 }
 _FAILED_RESULT_STATES = frozenset({"failed", "timedOut", "interrupted"})
 _TEST_OUTCOMES = frozenset({"expected", "unexpected", "flaky", "skipped"})
 _GLOBAL_LOGIN_LIMIT = 30
 _GLOBAL_LOGIN_WINDOW = timedelta(seconds=60)
-_LOGIN_RESERVATIONS_PER_PROJECT = 24
+_LOGIN_RESERVATIONS_PER_PROJECT = 29  # 26 cases plus three explicit recovery re-authentications
 
 
 def _login_capacity(window, now):
@@ -584,7 +585,7 @@ class OperatorBrowserTests(LiveServerTestCase):
         from django.contrib.auth.models import Permission
         for project in ("desktop", "mobile"):
             for scenario in ("journey", "csrf", "denied", "revoked", "duplicate", "lost-creation", "lost-receipt", "expired",
-                             "catalog-journey", "catalog-readonly", "catalog-revoked", "catalog-stale", "catalog-lost-category", "catalog-lost-change", "catalog-variants", "catalog-variants-lost", "catalog-price", "catalog-price-lost", "procurement-journey", "measured-journey", "pos-journey", "pos-lost", "cash-journey", "cash-lost"):
+                             "catalog-journey", "catalog-readonly", "catalog-revoked", "catalog-stale", "catalog-lost-category", "catalog-lost-change", "catalog-variants", "catalog-variants-lost", "catalog-price", "catalog-price-lost", "procurement-journey", "measured-journey", "pos-journey", "pos-lost", "cash-journey", "cash-lost", "hardware-journey", "hardware-recovery"):
                 username = f"fictional-{project}-{scenario}"
                 user = get_user_model()(username=username)
                 validate_password(password, user=user)
@@ -625,6 +626,9 @@ class OperatorBrowserTests(LiveServerTestCase):
                         permissions = ("pos.discover_products", "pos.quote_sale", "pos.read_cash_session", "pos.open_cash_session", "pos.settle_sale", "pos.recover_financial_operation")
                         if scenario == "cash-journey":
                             permissions = (*permissions, "pos.read_sale", "pos.list_sales", "pos.move_cash", "pos.return_sale", "pos.count_cash", "pos.close_cash_session", "pos.read_financial_history")
+                    if scenario in ("hardware-journey", "hardware-recovery"):
+                        permissions=("pos.discover_products", "pos.quote_sale", "pos.read_cash_session", "pos.open_cash_session", "pos.settle_sale", "pos.recover_financial_operation", "pos.read_peripheral", "pos.print_receipt")
+                        if scenario=="hardware-journey":permissions=(*permissions,"pos.manage_peripheral","pos.capture_measurement","pos.resolve_peripheral","pos.open_drawer")
                     for permission in permissions:
                         app, code = permission.split(".")
                         user.user_permissions.add(Permission.objects.get(content_type__app_label=app, codename=code))
@@ -683,14 +687,34 @@ class OperatorBrowserTests(LiveServerTestCase):
                 cash_fixture_actors[registered['register']['id']]=str(preparer.pk)
         fixture_count = Product.objects.count()
         self.assertEqual(fixture_count, 134)
+        from pos import peripherals as peripheral_application,labels as label_application
+        from catalog.pos_lookup import register_lookup
+        hardware_variants,hardware_categories,hardware_registers,hardware_preparers=[],[],{},[]
+        for project in ("desktop","mobile"):
+            for scenario in ("hardware-journey","hardware-recovery"):
+                prefix=f"HW-{project}-{scenario}"
+                preparer,category,location,prepared=prepare_catalog_stock(prefix=prefix)
+                hardware_variants.extend(prepared);hardware_categories.append(category.pk);hardware_preparers.append(str(preparer.pk))
+                registered=cash_application.save_register(principal=preparer,operation_id=uuid4(),code=prefix,name="Fictional hardware register",assigned_actor_id=str(accounts[f"fictional-{project}-{scenario}"]),active=True)
+                rid=UUID(registered['register']['id']);hardware_registers[project,scenario]=str(rid)
+                for kind in (("SCANNER","SCALE","PRINTER","DRAWER") if scenario=="hardware-journey" else ("PRINTER",)):
+                    device=peripheral_application.configure(principal=preparer,operation_id=uuid4(),register_id=rid,code=(prefix+'-'+kind).upper(),kind=kind,resolution_mg=1)['device']
+                    peripheral_application.connection(principal=preparer,operation_id=uuid4(),device_id=UUID(device['id']),expected_version=1,connected=True)
+                if scenario=="hardware-journey":
+                    namespace='FICD' if project=='desktop' else 'FICM'
+                    register_lookup(principal=preparer,operation_id=uuid4(),variant_id=prepared[1].pk,namespace=namespace,code='123')
+                    label_application.configure_label(principal=preparer,operation_id=uuid4(),namespace=namespace,prefix='991' if project=='desktop' else '992',plu_digits=3,measure_digits=6,decimal_places=3,unit='G',check_digit='NONE')
+        fixture_count=Product.objects.count()
+        self.assertEqual(fixture_count,142)
         # No PostgreSQL/Django secret is passed to Next or Playwright.
-        env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR", "PLAYWRIGHT_BROWSERS_PATH") if key in os.environ}
+        env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR", "PLAYWRIGHT_BROWSERS_PATH", "MIRA_E2E_MANUAL_CHROME") if key in os.environ}
         env.update(MIRA_API_BASE_URL=self.live_server_url.replace("localhost", "127.0.0.1"), NEXT_TELEMETRY_DISABLED="1",
                    MIRA_E2E_BASE_URL=origin, MIRA_E2E_ARTIFACT_DIR=str(artifacts),
                    MIRA_E2E_PASSWORD=password, MIRA_RUN_BROWSER_TESTS="1")
         pnpm = shutil.which("pnpm")
         self.assertIsNotNone(pnpm, "Locked pnpm must be available; do not install a global replacement")
-        self.assertEqual(_LOGIN_RESERVATIONS_PER_PROJECT, sum(len(cases) for cases in _BROWSER_CASES.values()))
+        self.assertEqual(sum(len(cases) for cases in _BROWSER_CASES.values()),26)
+        self.assertEqual(_LOGIN_RESERVATIONS_PER_PROJECT,29)
         self.assertFalse(LoginAttemptWindow.objects.exists(), "Unexpected pre-existing browser login budget")
         print("BROWSER_LOGIN_BUDGET_INITIAL=30", flush=True)
         server = browser = None
@@ -814,17 +838,17 @@ class OperatorBrowserTests(LiveServerTestCase):
         self.assertEqual(Product.objects.count(), fixture_count + 12)
         self.assertEqual(Variant.objects.count(), fixture_count + 22)
         self.assertEqual(CatalogAuditEntry.objects.count(), 16)
-        self.assertEqual(StockPosition.objects.count(), 26)
-        self.assertEqual(StockPosition.objects.exclude(variant_id__in=[v.pk for v in cash_variants]).count(),18)
-        self.assertEqual(StockMovement.objects.count(), 56)
-        self.assertEqual(StockMovement.objects.exclude(position__variant_id__in=[v.pk for v in cash_variants]).count(),40)
-        self.assertEqual(InventoryMovementAuditEntry.objects.count(), 56)
-        self.assertEqual(InventoryMovementAuditEntry.objects.exclude(variant_id__in=[v.pk for v in cash_variants]).count(),40)
+        self.assertEqual(StockPosition.objects.exclude(variant_id__in=[v.pk for v in hardware_variants]).count(), 26)
+        self.assertEqual(StockPosition.objects.exclude(variant_id__in=[v.pk for v in cash_variants+hardware_variants]).count(),18)
+        self.assertEqual(StockMovement.objects.exclude(position__variant_id__in=[v.pk for v in hardware_variants]).count(), 56)
+        self.assertEqual(StockMovement.objects.exclude(position__variant_id__in=[v.pk for v in cash_variants+hardware_variants]).count(),40)
+        self.assertEqual(InventoryMovementAuditEntry.objects.exclude(variant_id__in=[v.pk for v in hardware_variants]).count(), 56)
+        self.assertEqual(InventoryMovementAuditEntry.objects.exclude(variant_id__in=[v.pk for v in cash_variants+hardware_variants]).count(),40)
         for variant in legacy_variants:
             audit = CatalogAuditEntry.objects.get(variant_id=variant.pk)
             owner = variant.sku.removeprefix("FICTIONAL-")
             self.assertEqual(audit.actor_id, str(accounts["fictional-" + owner]))
-        for position in StockPosition.objects.exclude(variant_id__in=[variant.pk for variant in procurement_variants + measured_variants + pos_variants + cash_variants]):
+        for position in StockPosition.objects.exclude(variant_id__in=[variant.pk for variant in procurement_variants + measured_variants + pos_variants + cash_variants + hardware_variants]):
             movements = list(StockMovement.objects.filter(position=position).order_by("sequence"))
             audits = [InventoryMovementAuditEntry.objects.get(movement_id=item.pk) for item in movements]
             actor = CatalogAuditEntry.objects.get(variant_id=position.variant_id).actor_id if CatalogAuditEntry.objects.filter(variant_id=position.variant_id).exists() else None
@@ -840,8 +864,9 @@ class OperatorBrowserTests(LiveServerTestCase):
                 self.assertEqual((audit.actor_id, audit.sequence, audit.quantity_after), (actor, movement.sequence, movement.quantity_after))
         print("BROWSER_PERSISTENCE_PASS: 10 creations, 8 positions, 10 movements/audits; confirmed adjustments and lost responses reconciled", flush=True)
 
-        self.assertEqual(Category.objects.count(), 14)
-        self.assertEqual(Category.objects.exclude(pk__in=cash_categories).count(),10)
+        self.assertEqual(Category.objects.count(), 18)
+        self.assertEqual(Category.objects.exclude(pk__in=hardware_categories).count(),14)
+        self.assertEqual(Category.objects.exclude(pk__in=cash_categories+hardware_categories).count(),10)
         self.assertEqual(CatalogChangeAuditEntry.objects.count(), 22)
         for project in ("desktop", "mobile"):
             actor = str(accounts[f"fictional-{project}-catalog-journey"])
@@ -895,10 +920,12 @@ class OperatorBrowserTests(LiveServerTestCase):
                 self.assertFalse(VariantMeasurementSpec.objects.filter(variant_id=variant.pk).exists())
         print("VARIANT_BROWSER_PERSISTENCE_PASS: 4 additions/audits; only explicit receipts, no price or measurement", flush=True)
 
-        self.assertEqual(VariantPriceRevision.objects.count(), 20)
-        self.assertEqual(VariantPriceRevision.objects.exclude(variant_id__in=[v.pk for v in cash_variants]).count(),12)
-        self.assertEqual(CatalogPriceAuditEntry.objects.count(), 20)
-        self.assertEqual(CatalogPriceAuditEntry.objects.exclude(variant_id__in=[v.pk for v in cash_variants]).count(),12)
+        self.assertEqual(VariantPriceRevision.objects.count(), 28)
+        self.assertEqual(VariantPriceRevision.objects.exclude(variant_id__in=[v.pk for v in hardware_variants]).count(),20)
+        self.assertEqual(VariantPriceRevision.objects.exclude(variant_id__in=[v.pk for v in cash_variants+hardware_variants]).count(),12)
+        self.assertEqual(CatalogPriceAuditEntry.objects.count(), 28)
+        self.assertEqual(CatalogPriceAuditEntry.objects.exclude(variant_id__in=[v.pk for v in hardware_variants]).count(),20)
+        self.assertEqual(CatalogPriceAuditEntry.objects.exclude(variant_id__in=[v.pk for v in cash_variants+hardware_variants]).count(),12)
         for project in ("desktop", "mobile"):
             for scenario, amounts in (("catalog-price", ["12.30", "14.50"]), ("catalog-price-lost", ["19.90"])):
                 product = fixture_products[project, scenario]
@@ -913,10 +940,12 @@ class OperatorBrowserTests(LiveServerTestCase):
                 self.assertEqual([item.sequence for item in revisions], list(range(1, len(revisions) + 1)))
         print("PRICE_BROWSER_PERSISTENCE_PASS: 6 revisions/audits; no-op, conflict and lost response did not duplicate writes", flush=True)
         from catalog.models import VariantMeasurementSpec
-        self.assertEqual(VariantMeasurementSpec.objects.count(), 14)
-        self.assertEqual(VariantMeasurementSpec.objects.exclude(variant_id__in=[v.pk for v in cash_variants]).count(),6)
-        self.assertEqual(CatalogMeasurementAuditEntry.objects.count(), 16)
-        self.assertEqual(CatalogMeasurementAuditEntry.objects.exclude(variant_id__in=[v.pk for v in cash_variants]).count(),8)
+        self.assertEqual(VariantMeasurementSpec.objects.count(), 22)
+        self.assertEqual(VariantMeasurementSpec.objects.exclude(variant_id__in=[v.pk for v in hardware_variants]).count(),14)
+        self.assertEqual(VariantMeasurementSpec.objects.exclude(variant_id__in=[v.pk for v in cash_variants+hardware_variants]).count(),6)
+        self.assertEqual(CatalogMeasurementAuditEntry.objects.count(), 24)
+        self.assertEqual(CatalogMeasurementAuditEntry.objects.exclude(variant_id__in=[v.pk for v in hardware_variants]).count(),16)
+        self.assertEqual(CatalogMeasurementAuditEntry.objects.exclude(variant_id__in=[v.pk for v in cash_variants+hardware_variants]).count(),8)
         for project in ("desktop", "mobile"):
             product = fixture_products[project, "catalog-price"]
             variant = product.variants.get(sku=f"CATALOG-FIXTURE-{project}-catalog-price")
@@ -933,7 +962,7 @@ class OperatorBrowserTests(LiveServerTestCase):
 
         self.assertEqual((Supplier.objects.count(), PurchaseOrder.objects.count(), GoodsReceipt.objects.count()), (4, 4, 8))
         self.assertEqual((ReceiptLine.objects.count(), ProcurementEvent.objects.count(), ProcurementAuditEntry.objects.count()), (12, 20, 20))
-        self.assertEqual((StockLocation.objects.count(), StockLot.objects.count(), ReceiptAllocation.objects.count()), (10, 18, 8))
+        self.assertEqual((StockLocation.objects.count(), StockLot.objects.count(), ReceiptAllocation.objects.count()), (14, 26, 8))
         self.assertEqual(StockLotEvent.objects.count(), InventoryLotAuditEntry.objects.count())
         for project in ("desktop", "mobile"):
             actor = str(accounts[f"fictional-{project}-procurement-journey"])
@@ -964,9 +993,9 @@ class OperatorBrowserTests(LiveServerTestCase):
                 else:
                     self.assertFalse(allocations.exists())
         print("PROCUREMENT_BROWSER_PERSISTENCE_PASS: 2 orders, 4 receipts, 8 receipt lines and stock movements; Procurement and Inventory Audit reconciled", flush=True)
-        self.assertEqual(StockReservation.objects.count(), 16)
+        self.assertEqual(StockReservation.objects.count(), 20)
         self.assertEqual(StockReservation.objects.exclude(source="POS-02").count(),12)
-        self.assertEqual(ReservationAllocation.objects.count(), 20)
+        self.assertEqual(ReservationAllocation.objects.count(), 26)
         self.assertEqual(ReservationAllocation.objects.exclude(reservation__source="POS-02").count(),14)
         self.assertEqual(ReservationEvent.objects.count(), ReservationAuditEntry.objects.count())
         for project in ("desktop", "mobile"):
@@ -1014,14 +1043,20 @@ class OperatorBrowserTests(LiveServerTestCase):
 
         from pos.models import Sale, SaleLine
         from audit.models import PosAuditEntry
-        self.assertEqual(Sale.objects.count(),8)
+        hardware_actors=[str(accounts[f"fictional-{project}-{scenario}"]) for project in ("desktop","mobile") for scenario in ("hardware-journey","hardware-recovery")]
+        self.assertEqual(Sale.objects.count(),12)
+        self.assertEqual(Sale.objects.exclude(actor_id__in=hardware_actors).count(),8)
         self.assertEqual(Sale.objects.filter(state="COMMITTED_UNSETTLED").count(),4)
-        self.assertEqual(SaleLine.objects.count(),12)
+        self.assertEqual(SaleLine.objects.count(),18)
+        self.assertEqual(SaleLine.objects.exclude(sale__actor_id__in=hardware_actors).count(),12)
         self.assertEqual(SaleLine.objects.filter(sale__state="COMMITTED_UNSETTLED").count(),6)
-        self.assertEqual(PosAuditEntry.objects.filter(action="pos.committed").count(),8)
-        self.assertEqual(PosAuditEntry.objects.filter(action="pos.quoted").count(),10)
-        self.assertEqual(PosAuditEntry.objects.count(),18)
-        self.assertEqual(PosAuditEntry.objects.exclude(actor_id__in=[str(accounts[f"fictional-{project}-{scenario}"]) for project in ("desktop","mobile") for scenario in ("cash-journey","cash-lost")]).count(),10)
+        self.assertEqual(PosAuditEntry.objects.filter(action="pos.committed").count(),12)
+        self.assertEqual(PosAuditEntry.objects.exclude(actor_id__in=hardware_actors).filter(action="pos.committed").count(),8)
+        self.assertEqual(PosAuditEntry.objects.filter(action="pos.quoted").count(),14)
+        self.assertEqual(PosAuditEntry.objects.exclude(actor_id__in=hardware_actors).filter(action="pos.quoted").count(),10)
+        self.assertEqual(PosAuditEntry.objects.count(),26)
+        self.assertEqual(PosAuditEntry.objects.exclude(actor_id__in=hardware_actors).count(),18)
+        self.assertEqual(PosAuditEntry.objects.exclude(actor_id__in=[str(accounts[f"fictional-{project}-{scenario}"]) for project in ("desktop","mobile") for scenario in ("cash-journey","cash-lost","hardware-journey","hardware-recovery")]).count(),10)
         for project in ("desktop","mobile"):
             for scenario,total,count in (("pos-journey","224.50",2),("pos-lost","100.00",1)):
                 actor=str(accounts[f"fictional-{project}-{scenario}"])
@@ -1048,8 +1083,8 @@ class OperatorBrowserTests(LiveServerTestCase):
         from inventory.models import ReturnedStockAllocation
         from audit.models import PosFinancialAuditEntry
         from decimal import Decimal
-        self.assertEqual((CashRegister.objects.count(),CashSession.objects.count(),SaleSettlement.objects.count(),TenderAllocation.objects.count()),(4,4,4,6))
-        self.assertEqual((FinancialOperation.objects.count(),PosFinancialAuditEntry.objects.count(),CashLedgerEntry.objects.count()),(24,24,12))
+        self.assertEqual((CashRegister.objects.count(),CashSession.objects.count(),SaleSettlement.objects.count(),TenderAllocation.objects.count()),(8,8,8,10))
+        self.assertEqual((FinancialOperation.objects.count(),PosFinancialAuditEntry.objects.count(),CashLedgerEntry.objects.count()),(36,36,18))
         self.assertEqual((SaleReturn.objects.count(),ReturnLine.objects.count(),RefundAllocation.objects.count(),ReturnedStockAllocation.objects.count()),(4,6,6,2))
         self.assertEqual((CashCount.objects.count(),SessionClosing.objects.count()),(2,2))
         for operation in FinancialOperation.objects.all():
@@ -1098,3 +1133,36 @@ class OperatorBrowserTests(LiveServerTestCase):
                     self.assertEqual(position.on_hand,sum(position.movements.values_list('delta',flat=True)))
                     self.assertEqual(position.on_hand,sum(StockLotBalance.objects.filter(lot__variant_id=position.variant_id).values_list('quantity',flat=True)))
         print("CASH_BROWSER_PERSISTENCE_PASS: 4 sessions, 4 simulated settlements, 6 tenders, 4 returns, 12 cash entries, 2 immutable closings; physical returns quarantined; Financial/Inventory/POS Audit reconciled without duplicate effects",flush=True)
+        from pos.models import PeripheralDevice,PeripheralCommand,PeripheralJob,PeripheralJobEvent,InternalReceipt,MeasurementCapture
+        from audit.models import PosOperationalAuditEntry
+        from catalog.models import PosLookupIdentifier
+        self.assertEqual((StockPosition.objects.count(),StockMovement.objects.count(),InventoryMovementAuditEntry.objects.count()),(34,70,70))
+        self.assertEqual((PeripheralDevice.objects.count(),PeripheralCommand.objects.count(),PeripheralJob.objects.count(),PeripheralJobEvent.objects.count(),InternalReceipt.objects.count(),PosLookupIdentifier.objects.count()),(10,42,10,32,4,2))
+        self.assertEqual((MeasurementCapture.objects.count(),MeasurementCapture.objects.filter(consumed=True).count()),(10,6))
+        self.assertEqual(PosOperationalAuditEntry.objects.count(),54)
+        for command in PeripheralCommand.objects.all():
+            audit=PosOperationalAuditEntry.objects.get(event_id=command.pk)
+            self.assertEqual((audit.actor_id,audit.action),(command.actor_id,command.action))
+        for project in ("desktop","mobile"):
+            for scenario,total,each_left,mass_left in (("hardware-journey","325.00",7,750000),("hardware-recovery","100.00",9,1000000)):
+                actor=str(accounts[f"fictional-{project}-{scenario}"]);sale=Sale.objects.get(actor_id=actor)
+                self.assertEqual((str(sale.total_ars),sale.settlement),(total,"LOCAL_SIMULATED"))
+                self.assertEqual(SaleSettlement.objects.filter(sale=sale).count(),1)
+                self.assertEqual(InternalReceipt.objects.get(sale=sale).snapshot['sale']['id'],str(sale.pk))
+                session=CashSession.objects.get(register_id=hardware_registers[project,scenario])
+                self.assertEqual(session.responsible_actor_id,actor)
+                self.assertEqual(session.ledger.filter(kind='OPENING').count(),1)
+                self.assertEqual(sum(e.amount_ars if e.direction=='IN' else -e.amount_ars for e in session.ledger.all()),Decimal('1325.00' if scenario=='hardware-journey' else '1000.00'))
+                prefix=f"HW-{project}-{scenario}"
+                self.assertEqual(StockPosition.objects.get(variant__sku=prefix+'-EACH').on_hand,each_left)
+                self.assertEqual(StockPosition.objects.get(variant__sku=prefix+'-MASS').on_hand,mass_left)
+                if scenario=='hardware-journey':
+                    jobs=PeripheralJob.objects.filter(actor_id=actor)
+                    self.assertEqual((jobs.filter(kind='PRINT').count(),jobs.filter(kind='DRAWER').count()),(3,1))
+                    self.assertFalse(jobs.filter(state__in=['UNKNOWN','REQUESTED','SUBMITTED']).exists())
+                    self.assertEqual(jobs.filter(kind='PRINT',previous__isnull=False).count(),2)
+                else:self.assertEqual(PeripheralJob.objects.filter(actor_id=actor).count(),1)
+        for position in StockPosition.objects.filter(variant_id__in=[v.pk for v in hardware_variants]):
+            self.assertEqual(position.on_hand,sum(position.movements.values_list('delta',flat=True)))
+            self.assertEqual(position.on_hand,sum(StockLotBalance.objects.filter(lot__variant_id=position.variant_id).values_list('quantity',flat=True)))
+        print("HARDWARE_BROWSER_PERSISTENCE_PASS: 4 isolated settlements; 10 output jobs/32 immutable events; 4 same-sale receipts; 42 operational commands and corresponding Audit; reload, expiry and actor changes preserved UUIDs without duplicate financial/Inventory effects",flush=True)

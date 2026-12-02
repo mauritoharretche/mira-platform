@@ -3,6 +3,14 @@ from enum import Enum
 
 
 class Capability(Enum):
+    POS_PERIPHERAL_MANAGE = "pos.manage_peripheral"
+    POS_PERIPHERAL_READ = "pos.read_peripheral"
+    POS_CAPTURE = "pos.capture_measurement"
+    POS_PRINT = "pos.print_receipt"
+    POS_OUTPUT_RESOLVE = "pos.resolve_peripheral"
+    POS_DRAWER = "pos.open_drawer"
+    CATALOG_PLU = "catalog.manage_pos_lookup"
+
     POS_REGISTER_ADMIN = "pos.manage_register"
     POS_SESSION_OPEN = "pos.open_cash_session"
     POS_SESSION_READ = "pos.read_cash_session"

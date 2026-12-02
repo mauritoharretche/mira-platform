@@ -7,7 +7,7 @@ from rest_framework import serializers
 from rest_framework.response import Response
 
 from catalog.application import CatalogValidationError, VariantNotFoundError
-from catalog.calculations import MassMeasurement
+from .peripheral_contracts import CapturedMeasurement
 from catalog.contracts import MeasurementUnit
 from identity.application import require_capability
 from identity.contracts import Capability
@@ -44,9 +44,10 @@ class CanonicalUUIDField(serializers.UUIDField):
 
 
 class MeasurementInput(StrictSerializer):
+    capture_id=CanonicalUUIDField(required=False,allow_null=True,default=None)
     net=StrictTextField(max_length=30)
     unit=serializers.ChoiceField(choices=["G","KG"])
-    source=serializers.ChoiceField(choices=["manual"])
+    source=serializers.ChoiceField(choices=["manual","device"])
     measured_at=StrictTextField(max_length=40)
     resolution=StrictTextField(max_length=30)
     gross=StrictTextField(max_length=30,allow_null=True,required=False,default=None)
@@ -58,7 +59,7 @@ class MeasurementInput(StrictSerializer):
             v=attrs[k]
             if v is not None and not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?",v):raise serializers.ValidationError("Canonical exact decimal required")
         try:
-            m=MassMeasurement(net=Decimal(attrs['net']),unit=MeasurementUnit(attrs['unit']),source=attrs['source'],
+            m=CapturedMeasurement(capture_id=attrs["capture_id"],net=Decimal(attrs['net']),unit=MeasurementUnit(attrs['unit']),source=attrs['source'],
                 measured_at=datetime.fromisoformat(attrs['measured_at']),resolution=Decimal(attrs['resolution']),
                 gross=Decimal(attrs['gross']) if attrs['gross'] is not None else None,tare=Decimal(attrs['tare']) if attrs['tare'] is not None else None).validate()
         except (ValueError,InvalidOperation):raise serializers.ValidationError("Invalid explicit manual measurement") from None

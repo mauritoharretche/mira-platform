@@ -2,7 +2,7 @@ import { validQuantity } from "./quantities";
 export const API = "/api/v1/operator";
 export const MAX_INTEGER = "9223372036854775807";
 
-export type Session = { authenticated: boolean; capabilities: string[] };
+export type Session = { authenticated: boolean; capabilities: string[]; actor_id?: string };
 export type ProductSummary = { id: string; name: string; category_id: string | null; is_active: boolean };
 export type Variant = { id: string; label: string; sku: string; barcode: string | null };
 export type Product = ProductSummary & { variants: Variant[] };

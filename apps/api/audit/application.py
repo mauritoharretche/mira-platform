@@ -362,3 +362,14 @@ def record_pos_financial_event(*, actor: ActorContext, operation_id: UUID, subje
             "register.saved", "session.opened", "sale.settled", "cash.deposited", "cash.withdrawn", "sale.returned", "session.counted", "session.closed"}:
         raise ValueError("Typed financial attribution required")
     return PosFinancialAuditEntry.objects.create(operation_id=operation_id,subject_id=subject_id,actor_id=actor.actor_id,action=action).pk
+
+
+def record_pos_operational_event(*, actor, event_id, subject_id, action):
+    from .models import PosOperationalAuditEntry
+    if not transaction.get_connection('default').in_atomic_block:
+        raise TransactionManagementError('Operational attribution requires caller transaction')
+    if not isinstance(actor, ActorContext) or not actor.actor_id or any(not isinstance(v, UUID) for v in (event_id,subject_id)):
+        raise ValueError('Trusted actor and UUID references required')
+    if action not in {'catalog.plu_registered','peripheral.configured','peripheral.connection','measurement.captured','receipt.created','output.requested','output.resolved','label.configured'}:
+        raise ValueError('Unknown operational action')
+    return PosOperationalAuditEntry.objects.create(actor_id=actor.actor_id,event_id=event_id,subject_id=subject_id,action=action).pk
