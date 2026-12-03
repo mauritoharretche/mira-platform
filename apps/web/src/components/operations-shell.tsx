@@ -57,6 +57,7 @@ export function OperationsShell({ children }: { children: React.ReactNode }) {
             <Link className="brand" href="/operations/catalog" aria-label="MIRA · Ir al catálogo">MIRA<span>Operaciones</span></Link>
             <nav aria-label="Navegación principal">
               {session.capabilities.some(c=>c.startsWith("pos.")) && <Link href="/operations/pos" aria-current={pathname.startsWith("/operations/pos") ? "page" : undefined}>Caja</Link>}
+              {session.capabilities.some(c=>c.startsWith("orders.")) && <Link href="/operations/orders" aria-current={pathname.startsWith("/operations/orders") ? "page" : undefined}>Pedidos</Link>}
               <Link href="/operations/catalog" aria-current={pathname === "/operations/catalog" ? "page" : pathname.startsWith("/operations/products/") ? "location" : undefined}>Catálogo</Link>
               <Link href="/operations" aria-current={pathname === "/operations" ? "page" : undefined}>Nuevo producto</Link>
               <Link href="/operations/procurement" aria-current={pathname.startsWith("/operations/procurement") ? "page" : undefined}>Compras</Link>

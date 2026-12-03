@@ -40,7 +40,7 @@ The Django/Next.js modular operator workspace includes products, variants, exact
 
 - **POS-01 (integrated):** authoritative quotations, mixed EACH/G/KG lines, historical commercial snapshots and atomic isolated stock consumption. Legacy unsettled confirmation has a separate default-denied compatibility permission.
 - **POS-02 (integrated):** assigned registers, cash sessions, exact mixed local tenders/change, atomic settlement, append-only cash ledger, partial/full returns, quarantine handling, blind count and reviewed close. All tender/refund records are fictional local simulations, not provider confirmations or fiscal documents.
-- **POS-03 (local implementation; publication/CI pending):** explicit keyboard-wedge scanning, bounded fictional PLU/variable-measure profiles, fresh reviewed measurements, simulated peripheral diagnostics/output jobs, immutable internal receipts/reprints, same-origin cross-tab financial recovery and bounded local performance evidence. Physical devices, scale protocols and legal metrology remain unverified.
+- **POS-03 (integrated):** explicit keyboard-wedge scanning, bounded fictional PLU/variable-measure profiles, fresh reviewed measurements, simulated peripheral diagnostics/output jobs, immutable internal receipts/reprints, same-origin cross-tab financial recovery and bounded local performance evidence. Physical devices, scale protocols and legal metrology remain unverified.
 
 **All financial and simulated peripheral operator commands remain server-side isolated to `test_mira`, with fictional data and the native connection/lifecycle guards.** No environment switch alone enables real trade. There are no real payment/refund providers, fiscal issuance, offline settlement, hardware commands, production deployment or authorization for non-test migrations.
 
@@ -50,10 +50,26 @@ See [operator cash](docs/engineering/operator-cash.md), [peripherals and recover
 
 Repository owner and collaborators are listed in GitHub repository settings. Do not publish personal contact information in this README.
 
-## OPS-01 operational foundation (local candidate)
+## OPS-01 operational foundation (integrated)
 
 See [environment/packaging verification](docs/engineering/operational-foundation.md)
 and [recovery/security runbooks](docs/engineering/recovery-and-security.md).
 Future deployment settings fail closed and keep the operator disabled. Non-root
 local images and a native fictional restore drill do not authorize deployment,
-non-test migrations or real commercial operation. ADR-033 remains Proposed.
+non-test migrations or real commercial operation. ADR-033 is Accepted for this local foundation only.
+
+## ORDERS-01 (local candidate)
+
+An independent Orders module adds actor-bound quotes, all-line atomic reservations,
+preparation by reserved lot/location, explicit readiness, fictional unpaid pickup
+or delivery, cancellation and reservation reconciliation. Catalog remains the
+commercial metadata/arithmetic authority and Inventory the sole stock writer.
+Requested mass is not a measurement: fulfillment requires fresh, explicitly
+verified fictional evidence matching the original reserved quantity.
+
+The [Orders workspace and API](docs/engineering/operator-orders.md) preserve
+operation UUIDs across lost responses, reload and tabs; lookup absence never
+authorizes a blind retry. Orders create no POS sale, payment or cash entry.
+Every execution remains restricted to the guarded native `test_mira` runner, with
+no automatic capability grants or public checkout. ADR-034 remains Proposed;
+local verification, publication, merge and non-test activation are separate gates.

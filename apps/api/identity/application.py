@@ -3,6 +3,16 @@ from django.contrib.auth import get_user_model
 from .contracts import AccessDenied, ActorContext, AuthenticationRequired, Capability
 
 _REQUIRED_PERMISSIONS = {
+    Capability.ORDERS_DISCOVER: ("orders.discover",),
+    Capability.ORDERS_READ: ("orders.read",),
+    Capability.ORDERS_QUOTE: ("orders.quote",),
+    Capability.ORDERS_CREATE: ("orders.create",),
+    Capability.ORDERS_PREPARE: ("orders.prepare",),
+    Capability.ORDERS_READY: ("orders.ready",),
+    Capability.ORDERS_FULFILL: ("orders.fulfill",),
+    Capability.ORDERS_CANCEL: ("orders.cancel",),
+    Capability.ORDERS_RECONCILE: ("orders.reconcile",),
+    Capability.ORDERS_RECOVER: ("orders.recover",),
     Capability.POS_PERIPHERAL_MANAGE: ("pos.manage_peripheral",),
     Capability.POS_PERIPHERAL_READ: ("pos.read_peripheral",),
     Capability.POS_CAPTURE: ("pos.capture_measurement",),

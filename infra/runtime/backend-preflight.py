@@ -58,12 +58,14 @@ def main():
          patch.object(psycopg.AsyncConnection, "connect", side_effect=RuntimeError("Preflight async SQL forbidden")) as asynchronous, \
          patch.object(socket, "socket", side_effect=RuntimeError("Preflight networking forbidden")) as network:
         django.setup()
-        for module in ("config.wsgi", "system.health", "system.observability", "system.tests.test_operational_recovery", "gunicorn.app.wsgiapp"):
+        for module in ("config.wsgi", "system.health", "system.observability", "system.tests.test_operational_recovery", "orders.http", "gunicorn.app.wsgiapp"):
             importlib.import_module(module)
         runpy.run_path(str(ROOT / "infra/runtime/gunicorn.conf.py"))
         from django.test import Client
         response = Client().post("/api/v1/operator/pos/settlements", HTTP_HOST="localhost")
         require(response.status_code == 404, "Deployment-oriented operator denial failed")
+        response = Client().post("/api/v1/operator/orders", HTTP_HOST="localhost")
+        require(response.status_code == 404, "Deployment-oriented Orders denial failed")
         for guard in (database, direct, asynchronous, network):
             guard.assert_not_called()
     print("OPS01_RUNTIME_PREFLIGHT=" + json.dumps({"runtime": "backend", "uid": os.getuid(), "gid": os.getgid(),

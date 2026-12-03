@@ -1,9 +1,15 @@
 # ADR-033: fail-closed operational foundations and fictional restore verification
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-02
 - Human owner: Mauro Harretche
 - Scope: OPS-01 local implementation; no operational activation or deployment
+
+Accepted under the maintainer's explicit ORDERS-01 mandate after comparison with
+merged OPS-01 (PR #35, tree `22a16e6af73341326126653ca2ddee8e738d472c`)
+and post-merge run `46994435253`, attempt 1, with all four required jobs successful.
+Acceptance covers the existing local foundation only. It does not activate
+production or establish compliance with production recovery objectives.
 
 ## Context and alternatives
 
@@ -14,7 +20,7 @@ provider-specific orchestration (deferred), development servers in containers
 (rejected), and small portable WSGI/Next images with explicit runtime contracts
 (selected for local evaluation). No Redis, Celery, Kubernetes or external collector.
 
-## Decision proposed
+## Decision
 
 Use existing locked Python/Node runtimes, Gunicorn 27.0.1 (MIT, upstream PyPI
 release, necessary WSGI host) and Next standalone output. Pin reviewed official
@@ -106,7 +112,7 @@ canonical manifest; merge, deployment and non-test migrations remain separate.
 - [Gunicorn releases](https://gunicorn.org/news/), upstream PyPI metadata and license.
 - [OWASP ASVS 5.0](https://asvs.owasp.org/).
 
-## Explicit orphaned-drill lease recovery (Proposed)
+## Explicit orphaned-drill lease recovery
 
 Normal acquisition never recovers an incomplete lease. An explicit, private
 request binds the existing inode/device/UID/content SHA, original retained

@@ -19,6 +19,16 @@ from .contracts import AccessDenied, AuthenticationRequired, Capability
 from .login_throttle import LoginThrottled, reserve_login_attempt
 
 _SURFACE_CAPABILITIES = (
+    Capability.ORDERS_DISCOVER,
+    Capability.ORDERS_READ,
+    Capability.ORDERS_QUOTE,
+    Capability.ORDERS_CREATE,
+    Capability.ORDERS_PREPARE,
+    Capability.ORDERS_READY,
+    Capability.ORDERS_FULFILL,
+    Capability.ORDERS_CANCEL,
+    Capability.ORDERS_RECONCILE,
+    Capability.ORDERS_RECOVER,
     Capability.POS_PERIPHERAL_MANAGE,
     Capability.POS_PERIPHERAL_READ,
     Capability.POS_CAPTURE,

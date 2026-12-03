@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     "inventory",
     "procurement",
     "pos",
+    "orders",
 ]
 
 MIDDLEWARE = [

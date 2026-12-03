@@ -3,6 +3,16 @@ from enum import Enum
 
 
 class Capability(Enum):
+    ORDERS_DISCOVER = "orders.discover"
+    ORDERS_READ = "orders.read"
+    ORDERS_QUOTE = "orders.quote"
+    ORDERS_CREATE = "orders.create"
+    ORDERS_PREPARE = "orders.prepare"
+    ORDERS_READY = "orders.ready"
+    ORDERS_FULFILL = "orders.fulfill"
+    ORDERS_CANCEL = "orders.cancel"
+    ORDERS_RECONCILE = "orders.reconcile"
+    ORDERS_RECOVER = "orders.recover"
     POS_PERIPHERAL_MANAGE = "pos.manage_peripheral"
     POS_PERIPHERAL_READ = "pos.read_peripheral"
     POS_CAPTURE = "pos.capture_measurement"

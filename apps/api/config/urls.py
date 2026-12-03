@@ -1,3 +1,4 @@
+from orders import http as orders_http
 from pos.peripheral_http import (DevicesView, DeviceConnectionView, CaptureView, ReceiptView, OutputView, ResolveOutputView, PeripheralOperationView, PosLookupView, LabelProfilesView, ScanView)
 from pos.http import (FinancialHistoryView, ReturnPreviewView, RegistersView, CashSessionsView, CashSessionView, CashMovementsView, CashCountsView, CashCloseView, SettlementsView, ReturnsView, FinancialOperationView, SaleFinancialsView, ReturnLocationsView)
 from pos.http import DiscoveryView, QuotesView, QuoteView, SalesView, SaleView, OperationView
@@ -17,6 +18,17 @@ from procurement.http import (ConfirmOrderView, OrderView, OrdersView, ReceiptOp
 from inventory.count_http import CountsView, CountView, ObservationView, ReviewCountView, CompleteCountView, LossView, PhysicalOperationView
 
 urlpatterns = [
+    path("api/v1/operator/orders/products", orders_http.DiscoverView.as_view(), name="operator-orders-discoverview"),
+    path("api/v1/operator/orders/quotes", orders_http.QuotesView.as_view(), name="operator-orders-quotesview"),
+    path("api/v1/operator/orders/quotes/<str:quote_id>", orders_http.QuoteView.as_view(), name="operator-orders-quoteview"),
+    path("api/v1/operator/orders", orders_http.OrdersView.as_view(), name="operator-orders-ordersview"),
+    path("api/v1/operator/orders/<str:order_id>", orders_http.OrderView.as_view(), name="operator-orders-orderview"),
+    path("api/v1/operator/orders/<str:order_id>/prepare", orders_http.PrepareView.as_view(), name="operator-orders-prepareview"),
+    path("api/v1/operator/orders/<str:order_id>/ready", orders_http.ReadyView.as_view(), name="operator-orders-readyview"),
+    path("api/v1/operator/orders/<str:order_id>/fulfill", orders_http.FulfillView.as_view(), name="operator-orders-fulfillview"),
+    path("api/v1/operator/orders/<str:order_id>/cancel", orders_http.CancelView.as_view(), name="operator-orders-cancelview"),
+    path("api/v1/operator/orders/<str:order_id>/reconcile", orders_http.ReconcileView.as_view(), name="operator-orders-reconcileview"),
+    path("api/v1/operator/orders/operations/<str:operation_id>", orders_http.OperationView.as_view(), name="operator-orders-operationview"),
     path("api/v1/operator/pos/peripherals", DevicesView.as_view(), name="operator-peripherals"),
     path("api/v1/operator/pos/peripherals/<str:device_id>/connection", DeviceConnectionView.as_view(), name="operator-device-connection"),
     path("api/v1/operator/pos/measurements", CaptureView.as_view(), name="operator-measurements"),
