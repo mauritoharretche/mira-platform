@@ -1,5 +1,6 @@
 """Transport-only safety shared by operator adapters; no domain model access."""
 import logging
+import os
 from datetime import datetime
 from ipaddress import ip_address
 from urllib.parse import urlsplit
@@ -58,6 +59,22 @@ def _operator_database_is_isolated():
     return active is None or getattr(getattr(active, "info", None), "dbname", None) == "test_mira"
 
 
+def _orders_destination_is_safe():
+    # Transport-only fence before sessions/auth; no dependency on a domain module.
+    if (os.environ.get("DJANGO_SETTINGS_MODULE") != "config.settings.test"
+        or set(settings.DATABASES) != {"default"} or settings.DATABASE_ROUTERS
+        or any(os.environ.get(k) for k in ("PGSERVICE", "PGSERVICEFILE", "PGDATABASE", "PGHOST", "PGPORT", "PGOPTIONS"))):
+        return False
+    database = connections["default"]
+    for d in (settings.DATABASES["default"], database.settings_dict):
+        if (d.get("ENGINE") != "django.db.backends.postgresql" or d.get("NAME") != "test_mira"
+            or d.get("TEST", {}).get("NAME") != "test_mira" or d.get("TEST", {}).get("MIRROR")
+            or d.get("HOST") not in {"localhost", "127.0.0.1", "::1"} or str(d.get("PORT")) not in {"5432", "55432"}
+            or set(d.get("OPTIONS", {})) - {"connect_timeout"}):
+            return False
+    return database.connection is None or database.connection.info.dbname == "test_mira"
+
+
 class OperatorResponseMiddleware:
     """Fence the DB before session middleware; sanitize operator responses."""
 
@@ -68,6 +85,8 @@ class OperatorResponseMiddleware:
         operator = request.path.startswith(PREFIX)
         if operator and not settings.OPERATOR_HTTP_ENABLED:
             response = error_response("not_found", 404)
+        elif operator and request.path.startswith(PREFIX + "orders") and not _orders_destination_is_safe():
+            response = error_response("unavailable", 503)
         elif operator and not _operator_database_is_isolated():
             response = error_response("unavailable", 503)
         else:

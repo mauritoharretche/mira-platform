@@ -26,6 +26,9 @@
 
 | [ADR-032](adr/ADR-032-simulated-pos-peripherals-and-recovery.md) | Simulated POS peripherals, fresh captures and browser recovery | Accepted | 2026-12-01 |
 
+| [ADR-033](adr/ADR-033-secure-operational-foundations.md) | Local secure operational foundation | Accepted | 2026-12-02 |
+| [ADR-034](adr/ADR-034-isolated-omnichannel-orders.md) | Isolated omnichannel orders | Proposed | 2026-12-02 |
+
 See `adr/ADR-TEMPLATE.md` for the required format.
 
 ADR-029 acceptance was authorized by the maintainer on 2026-11-25 after reviewing the integrated implementation. ADR-030 was accepted under the explicit POS-02 mandate on 2026-11-30 after reviewing the merged implementation. Publication, merge and non-test operation remain separate approvals.
@@ -34,7 +37,9 @@ ADR-031 acceptance was authorized under the consolidated POS-03 mandate on 2026-
 
 ## ADR-033 — secure operational foundations
 
-Proposed (2026-12-02). Fail-closed future environments, disabled remote operator,
+Accepted under the explicit ORDERS-01 mandate after review of merged OPS-01
+(PR #35) and its successful four-job post-merge CI, run `46994435253`, attempt 1.
+Fail-closed future environments, disabled remote operator,
 non-root locked packaging, bounded private telemetry and fictional native
 backup/restore verification. No deployment or commercial activation approval.
 See [ADR-033](adr/ADR-033-secure-operational-foundations.md).

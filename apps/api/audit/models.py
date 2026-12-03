@@ -373,3 +373,15 @@ class PosOperationalAuditEntry(models.Model):
     occurred_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(action__in=['catalog.plu_registered','peripheral.configured','peripheral.connection','measurement.captured','receipt.created','output.requested','output.resolved','label.configured']),name='audit_pos_operational_action')]
+
+
+class OrderAuditEntry(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    event_id = models.UUIDField(unique=True)
+    subject_id = models.UUIDField()
+    actor_id = models.CharField(max_length=128)
+    action = models.CharField(max_length=32)
+    occurred_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(action__in=["orders.quoted", "orders.created", "orders.prepared", "orders.ready", "orders.fulfilled", "orders.cancelled", "orders.expired", "orders.invalidated", "orders.reconciled"]), name="audit_orders_action")]

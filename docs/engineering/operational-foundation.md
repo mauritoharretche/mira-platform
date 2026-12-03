@@ -4,7 +4,7 @@
 
 The primary worktree stays on verified main. Use `mira-development` for one
 milestone branch. This foundation does not deploy MIRA or authorize migrations on
-an existing/non-test database. ADR-033 is Proposed. Existing fictional operator
+an existing/non-test database. ADR-033 is Accepted for the merged local foundation under the ORDERS-01 mandate; this does not approve production activation. Existing fictional operator
 HTTP remains loopback-only and exclusively `test_mira`; POS financial contracts
 also require exact native test settings. Do not enable it for a staging demo.
 

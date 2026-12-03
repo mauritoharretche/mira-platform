@@ -373,3 +373,14 @@ def record_pos_operational_event(*, actor, event_id, subject_id, action):
     if action not in {'catalog.plu_registered','peripheral.configured','peripheral.connection','measurement.captured','receipt.created','output.requested','output.resolved','label.configured'}:
         raise ValueError('Unknown operational action')
     return PosOperationalAuditEntry.objects.create(actor_id=actor.actor_id,event_id=event_id,subject_id=subject_id,action=action).pk
+
+
+def record_order_event(*, actor: ActorContext, event_id: UUID, subject_id: UUID, action: str):
+    from .models import OrderAuditEntry
+    if not transaction.get_connection("default").in_atomic_block:
+        raise TransactionManagementError("Orders Audit requires caller transaction")
+    if not isinstance(actor, ActorContext) or not actor.actor_id or len(actor.actor_id) > 128 or any(not isinstance(v, UUID) for v in (event_id, subject_id)):
+        raise ValueError("Trusted Orders attribution required")
+    if action not in {"orders.quoted", "orders.created", "orders.prepared", "orders.ready", "orders.fulfilled", "orders.cancelled", "orders.expired", "orders.invalidated", "orders.reconciled"}:
+        raise ValueError("Unknown Orders Audit action")
+    return OrderAuditEntry.objects.create(actor_id=actor.actor_id, event_id=event_id, subject_id=subject_id, action=action).pk

@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 // These are the complete operator proxy surface, never an arbitrary URL proxy.
 const endpoints = [
+  "orders/products", "orders/quotes", "orders/quotes/:quoteId", "orders", "orders/:orderId",
+  "orders/:orderId/prepare", "orders/:orderId/ready", "orders/:orderId/fulfill", "orders/:orderId/cancel",
+  "orders/:orderId/reconcile", "orders/operations/:operationId",
   "pos/peripherals", "pos/peripherals/:deviceId/connection", "pos/measurements", "pos/sales/:saleId/receipt",
   "pos/outputs", "pos/outputs/:jobId/resolve", "pos/peripheral-operations/:operationId", "catalog/pos-lookups", "pos/label-profiles", "pos/scans",
   "pos/registers", "pos/sessions", "pos/sessions/:sessionId", "pos/sessions/:sessionId/movements",
