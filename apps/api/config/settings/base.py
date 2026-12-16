@@ -117,3 +117,7 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
+
+# No environment flag activates fictional storefront commerce outside test settings.
+STOREFRONT_TEST_ENABLED = False
+STOREFRONT_PUBLIC_ORIGIN = OPERATOR_PUBLIC_ORIGIN

@@ -13,7 +13,7 @@ const terminal=(state:string)=>['FULFILLED','CANCELLED','EXPIRED','INVALIDATED']
 function base(value:string,unit:'EACH'|'G'){const n=BigInt(value);return unit==='EACH'?value:`${n/1000n}.${String(n%1000n).padStart(3,'0')}`;}
 function when(value:string){return new Date(value).toLocaleString();}
 
-function PreparationCard({allocation,line,disabled,onPrepare}:{allocation:Allocation;line:Order['lines'][number];disabled:boolean;onPrepare:(payload:Payload)=>Promise<boolean>}){
+export function PreparationCard({allocation,line,disabled,onPrepare}:{allocation:Allocation;line:Order['lines'][number];disabled:boolean;onPrepare:(payload:Payload)=>Promise<boolean>}){
  const [amount,setAmount]=useState(base(allocation.base_quantity,line.accounting_unit));
  const [net,setNet]=useState('');const [resolution,setResolution]=useState('0.001');
  const [review,setReview]=useState(false);const [capture,setCapture]=useState<Evidence|null>(null);

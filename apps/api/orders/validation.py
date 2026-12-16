@@ -61,7 +61,7 @@ def timestamp(value):
         raise OrderValidationError("Aware measurement timestamp required") from None
 
 
-def normalize(action, payload):
+def normalize(action, payload, *, channel="INTERNAL_OPERATOR"):
     if not isinstance(action, OrderAction):
         raise OrderValidationError("Typed Orders action required")
     try:
@@ -85,7 +85,7 @@ def normalize(action, payload):
         return {"lines": sorted(normalized, key=lambda r: r['variant_id'])}
     if action is OrderAction.CREATE:
         fields(payload, ("quote_id", "channel", "method"))
-        if payload['channel'] != "INTERNAL_OPERATOR" or payload['method'] not in ("PICKUP", "DELIVERY"):
+        if payload['channel'] != channel or payload['method'] not in ("PICKUP", "DELIVERY"):
             raise OrderValidationError("Only internal fictional pickup/delivery is executable")
         return {"quote_id": str(uuid(payload['quote_id'])), "channel": payload['channel'], "method": payload['method']}
     required = ("order_id", "expected_version")

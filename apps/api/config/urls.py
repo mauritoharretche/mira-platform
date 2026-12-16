@@ -1,3 +1,4 @@
+from storefront import http as shop_http
 from orders import http as orders_http
 from pos.peripheral_http import (DevicesView, DeviceConnectionView, CaptureView, ReceiptView, OutputView, ResolveOutputView, PeripheralOperationView, PosLookupView, LabelProfilesView, ScanView)
 from pos.http import (FinancialHistoryView, ReturnPreviewView, RegistersView, CashSessionsView, CashSessionView, CashMovementsView, CashCountsView, CashCloseView, SettlementsView, ReturnsView, FinancialOperationView, SaleFinancialsView, ReturnLocationsView)
@@ -18,6 +19,29 @@ from procurement.http import (ConfirmOrderView, OrderView, OrdersView, ReceiptOp
 from inventory.count_http import CountsView, CountView, ObservationView, ReviewCountView, CompleteCountView, LossView, PhysicalOperationView
 
 urlpatterns = [
+    path("api/v1/storefront/csrf", shop_http.CsrfView.as_view()),
+    path("api/v1/storefront/session", shop_http.SessionView.as_view()),
+    path("api/v1/storefront/session/rotate", shop_http.RotateView.as_view()),
+    path("api/v1/storefront/session/logout", shop_http.LogoutView.as_view()),
+    path("api/v1/storefront/catalog", shop_http.CatalogView.as_view()),
+    path("api/v1/storefront/categories", shop_http.CategoriesView.as_view()),
+    path("api/v1/storefront/products/<str:slug>", shop_http.ProductView.as_view()),
+    path("api/v1/storefront/estimate", shop_http.EstimateView.as_view()),
+    path("api/v1/storefront/quotes", shop_http.QuotesView.as_view()),
+    path("api/v1/storefront/quotes/<str:quote_id>", shop_http.QuoteView.as_view()),
+    path("api/v1/storefront/orders", shop_http.OrdersView.as_view()),
+    path("api/v1/storefront/orders/<str:order_id>", shop_http.OrderView.as_view()),
+    path("api/v1/storefront/operations/<str:operation_id>", shop_http.OperationView.as_view()),
+    path("api/v1/operator/catalog/products/<str:product_id>/storefront", shop_http.PublicationView.as_view()),
+    path("api/v1/operator/customer-orders", shop_http.CustomerOrdersView.as_view()),
+    path("api/v1/operator/customer-orders/<str:order_id>", shop_http.CustomerOrdersView.as_view()),
+    path("api/v1/operator/customer-orders/operations/<str:operation_id>", shop_http.CustomerOrdersView.as_view()),
+    path("api/v1/operator/customer-orders/<str:order_id>/prepare", shop_http.CustomerOrdersView.as_view(action=shop_http.OrderAction.PREPARE)),
+    path("api/v1/operator/customer-orders/<str:order_id>/ready", shop_http.CustomerOrdersView.as_view(action=shop_http.OrderAction.READY)),
+    path("api/v1/operator/customer-orders/<str:order_id>/fulfill", shop_http.CustomerOrdersView.as_view(action=shop_http.OrderAction.FULFILL)),
+    path("api/v1/operator/customer-orders/<str:order_id>/cancel", shop_http.CustomerOrdersView.as_view(action=shop_http.OrderAction.CANCEL)),
+    path("api/v1/operator/customer-orders/<str:order_id>/reconcile", shop_http.CustomerOrdersView.as_view(action=shop_http.OrderAction.RECONCILE)),
+
     path("api/v1/operator/orders/products", orders_http.DiscoverView.as_view(), name="operator-orders-discoverview"),
     path("api/v1/operator/orders/quotes", orders_http.QuotesView.as_view(), name="operator-orders-quotesview"),
     path("api/v1/operator/orders/quotes/<str:quote_id>", orders_http.QuoteView.as_view(), name="operator-orders-quoteview"),

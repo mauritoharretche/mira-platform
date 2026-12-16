@@ -165,14 +165,18 @@ class CapabilityAuthorizationTests(TestCase):
                 with self.assertRaises(AccessDenied):
                     require_capability(principal=principal, capability=capability)
 
-    def test_active_superuser_can_use_each_recognized_capability(self) -> None:
+    def test_active_superuser_can_use_staff_capabilities_but_never_a_guest_owner(self) -> None:
         principal = authenticate(username=self.superuser.username, password=self.password)
         self.assertIsNotNone(principal)
 
         for capability in Capability:
             with self.subTest(capability=capability):
-                actor = require_capability(principal=principal, capability=capability)
-                self.assertEqual(actor.actor_id, str(self.superuser.pk))
+                if capability in {Capability.WEB_QUOTE, Capability.WEB_CREATE, Capability.WEB_READ, Capability.WEB_RECOVER}:
+                    with self.assertRaises(AccessDenied):
+                        require_capability(principal=principal, capability=capability)
+                else:
+                    actor = require_capability(principal=principal, capability=capability)
+                    self.assertEqual(actor.actor_id, str(self.superuser.pk))
 
     def test_inactive_superuser_is_denied(self) -> None:
         principal = authenticate(username=self.superuser.username, password=self.password)

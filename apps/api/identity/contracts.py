@@ -3,6 +3,20 @@ from enum import Enum
 
 
 class Capability(Enum):
+    WEB_QUOTE = "storefront.quote"
+    WEB_CREATE = "storefront.create"
+    WEB_READ = "storefront.read"
+    WEB_RECOVER = "storefront.recover"
+    CUSTOMER_READ = "orders.customer_read"
+    CUSTOMER_PREPARE = "orders.customer_prepare"
+    CUSTOMER_READY = "orders.customer_ready"
+    CUSTOMER_FULFILL = "orders.customer_fulfill"
+    CUSTOMER_CANCEL = "orders.customer_cancel"
+    CUSTOMER_RECONCILE = "orders.customer_reconcile"
+    CUSTOMER_RECOVER = "orders.customer_recover"
+    STOREFRONT_EDIT = "catalog.storefront_edit"
+    STOREFRONT_PUBLISH = "catalog.storefront_publish"
+    STOREFRONT_PREVIEW = "catalog.storefront_preview"
     ORDERS_DISCOVER = "orders.discover"
     ORDERS_READ = "orders.read"
     ORDERS_QUOTE = "orders.quote"

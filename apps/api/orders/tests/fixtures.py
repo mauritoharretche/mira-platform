@@ -13,7 +13,7 @@ PASSWORD = "fictional-orders-only-2026!"
 
 def operator(name="fictional-orders-operator", permissions=None):
     user = get_user_model().objects.create_user(username=name, password=PASSWORD)
-    query = Permission.objects.filter(content_type__app_label="orders")
+    query = Permission.objects.filter(content_type__app_label="orders").exclude(codename__startswith="customer_")
     if permissions is not None:
         query = query.filter(codename__in=permissions)
     user.user_permissions.add(*query)

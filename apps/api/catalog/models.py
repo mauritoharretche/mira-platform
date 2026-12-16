@@ -156,3 +156,41 @@ class PosLookupIdentifier(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         permissions = [('manage_pos_lookup','Can register explicit POS lookup identifiers')]
+
+
+class StorefrontPublication(models.Model):
+    product = models.OneToOneField(Product, primary_key=True, on_delete=models.PROTECT, related_name="storefront_publication")
+    slug = models.SlugField(max_length=180, unique=True)
+    title = models.CharField(max_length=180)
+    description = models.TextField(max_length=2000)
+    published = models.BooleanField(default=False)
+    featured = models.BooleanField(default=False)
+    version = models.PositiveBigIntegerField(default=1)
+    content = models.JSONField(default=dict)
+    search_key = models.TextField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        default_permissions = ()
+        permissions = [("storefront_" + name, "Can " + name + " isolated storefront metadata") for name in ("edit", "publish", "preview")]
+        constraints = [models.CheckConstraint(condition=models.Q(version__gte=1, version__lte=2**63-1) & ~models.Q(title=""), name="catalog_storefront_version_title")]
+        indexes = [models.Index(fields=["product"], condition=models.Q(published=True), name="catalog_storefront_public_page")]
+
+
+class StorefrontPublicationBudget(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    class Meta:
+        default_permissions = ()
+        constraints = [models.CheckConstraint(condition=models.Q(id=1), name="catalog_storefront_budget_singleton")]
+
+
+class StorefrontPublicationRevision(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    publication = models.ForeignKey(StorefrontPublication, on_delete=models.PROTECT, related_name="revisions")
+    version = models.PositiveBigIntegerField()
+    actor_id = models.CharField(max_length=128)
+    snapshot = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=["publication", "version"], name="catalog_storefront_revision_unique")]

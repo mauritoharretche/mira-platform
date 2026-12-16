@@ -15,6 +15,7 @@ WORKDIR /app
 RUN install -d -m 0755 /app/infra/runtime
 COPY --from=build --chown=0:0 --chmod=u=rwX,go=rX /app/apps/web/.next/standalone ./
 COPY --from=build --chown=0:0 --chmod=u=rwX,go=rX /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=build --chown=0:0 --chmod=u=rwX,go=rX /app/apps/web/public ./apps/web/public
 COPY --chown=0:0 --chmod=0644 infra/runtime/web-start.mjs infra/runtime/web-runtime.mjs ./infra/runtime/
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 USER 10001:10001

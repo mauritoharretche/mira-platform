@@ -58,7 +58,7 @@ Future deployment settings fail closed and keep the operator disabled. Non-root
 local images and a native fictional restore drill do not authorize deployment,
 non-test migrations or real commercial operation. ADR-033 is Accepted for this local foundation only.
 
-## ORDERS-01 (local candidate)
+## ORDERS-01 (integrated isolated operator scope)
 
 An independent Orders module adds actor-bound quotes, all-line atomic reservations,
 preparation by reserved lot/location, explicit readiness, fictional unpaid pickup
@@ -71,5 +71,25 @@ The [Orders workspace and API](docs/engineering/operator-orders.md) preserve
 operation UUIDs across lost responses, reload and tabs; lookup absence never
 authorizes a blind retry. Orders create no POS sale, payment or cash entry.
 Every execution remains restricted to the guarded native `test_mira` runner, with
-no automatic capability grants or public checkout. ADR-034 remains Proposed;
-local verification, publication, merge and non-test activation are separate gates.
+no automatic capability grants. ADR-034 is Accepted only for this isolated internal
+operator scope; publication, merge and non-test activation are separate gates.
+
+
+## WEB-01 (local, fictional storefront candidate)
+
+[MIRA — Mercado Natural](docs/design/storefront-ux-blueprint-v1.md) introduces a
+separate `/tienda` experience: explicitly published Catalog products, exact EACH
+and G/KG quantities, persistent draft cart, authoritative quotes, atomic reservation,
+own-order recovery and fictional fulfillment by a separately authorized operator.
+No payment is collected. Guest owner, channel and actual executing staff actor are
+distinct; Inventory remains the sole stock writer. There are no automatic grants,
+POST retries, customer contact fields or real delivery promises.
+
+The [storefront contract/runbook](docs/engineering/storefront.md),
+[design system](docs/design/storefront-design-system-v1.md) and
+[implementation plan](docs/engineering/web-01-plan.md) describe the bounds.
+ADR-035 remains Proposed. All new commercial surfaces require the native isolated
+`config.settings.test` runner and configured, effective and SQL `test_mira`;
+development, operational, staging and production remain blocked even with a flag.
+Deployment builds have no executable commerce proxy. No deployment, real commerce,
+non-test migration or production-readiness claim is authorized.
