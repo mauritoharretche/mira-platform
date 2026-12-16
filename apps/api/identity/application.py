@@ -3,6 +3,8 @@ from django.contrib.auth import get_user_model
 from .contracts import AccessDenied, ActorContext, AuthenticationRequired, Capability
 
 _REQUIRED_PERMISSIONS = {
+    **{getattr(Capability, "CUSTOMER_" + name.upper()): ("orders.customer_" + name,) for name in ("read", "prepare", "ready", "fulfill", "cancel", "reconcile", "recover")},
+    **{getattr(Capability, "STOREFRONT_" + name.upper()): ("catalog.storefront_" + name,) for name in ("edit", "publish", "preview")},
     Capability.ORDERS_DISCOVER: ("orders.discover",),
     Capability.ORDERS_READ: ("orders.read",),
     Capability.ORDERS_QUOTE: ("orders.quote",),
@@ -104,6 +106,13 @@ def require_capability(*, principal: object, capability: Capability) -> ActorCon
     atomic revocation of an operation already in progress. ActorContext must not
     be reused as a credential or as a replacement for a new authorization check.
     """
+    if not isinstance(capability, Capability):
+        raise AccessDenied("Access denied")
+    from .guests import GuestCredential, authorize_guest
+    if isinstance(principal, GuestCredential):
+        return authorize_guest(principal=principal, capability=capability)
+    if capability not in _REQUIRED_PERMISSIONS:
+        raise AccessDenied("Access denied")
     user_model = get_user_model()
     if (
         not isinstance(principal, user_model)

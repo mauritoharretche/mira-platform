@@ -66,6 +66,7 @@ export function ProductWorkspace({ productId, returnHref }: { productId: string;
   const current = product?.id === productId ? product : null;
   const variantId = current?.variants.some((item) => item.id === selected) ? selected : current?.variants[0]?.id ?? "";
   return <div className="product-workspace">
+    {session.capabilities.some(c=>c.startsWith('catalog.storefront_')) && <p><Link className="entry-link" href={`/operations/products/${productId}/storefront`}>Presentación de tienda ficticia</Link></p>}
     {back}
     <div className="page-heading product-heading"><div><p className="eyebrow">Ficha de producto</p><h1 id="product-title" tabIndex={-1}>{current?.name ?? "Consultando producto…"}</h1></div>
       <button className="button-quiet" disabled={locked} onClick={() => { if (permits.current.busy) return; reads.current.invalidate(); setError(""); setAttempt((value) => value + 1); }}>Actualizar detalle</button>

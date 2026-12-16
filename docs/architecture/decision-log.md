@@ -27,7 +27,9 @@
 | [ADR-032](adr/ADR-032-simulated-pos-peripherals-and-recovery.md) | Simulated POS peripherals, fresh captures and browser recovery | Accepted | 2026-12-01 |
 
 | [ADR-033](adr/ADR-033-secure-operational-foundations.md) | Local secure operational foundation | Accepted | 2026-12-02 |
-| [ADR-034](adr/ADR-034-isolated-omnichannel-orders.md) | Isolated omnichannel orders | Proposed | 2026-12-02 |
+| [ADR-034](adr/ADR-034-isolated-omnichannel-orders.md) | Isolated omnichannel orders | Accepted | 2026-12-03 |
+
+| [ADR-035](adr/ADR-035-isolated-natural-storefront.md) | Isolated Natural Editorial Storefront | Proposed | 2026-12-03 |
 
 See `adr/ADR-TEMPLATE.md` for the required format.
 
@@ -43,3 +45,5 @@ Fail-closed future environments, disabled remote operator,
 non-root locked packaging, bounded private telemetry and fictional native
 backup/restore verification. No deployment or commercial activation approval.
 See [ADR-033](adr/ADR-033-secure-operational-foundations.md).
+
+ADR-034 was accepted under the explicit WEB-01 mandate after checking the merged ORDERS-01 tree and all four post-merge jobs in run47151394372, attempt1. Acceptance covers existing isolated internal operator behavior only, not storefront or non-test activation.

@@ -1,0 +1,6 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { catalog, categories } from '@/features/storefront/server';
+import { EmptyState, ProductCard } from '@/features/storefront/components';
+import { ProductSelection } from '@/features/storefront/selection';
+export default async function CategoryPage({params}:{params:Promise<{slug:string}>}){const {slug}=await params;const groups=await categories();const category=groups.find(c=>c.slug===slug);if(!category)notFound();const page=await catalog({category:category.id});return <><header className="shop-page-heading"><p className="shop-eyebrow">Nuestra despensa</p><h1>{category.name}</h1></header>{page.items.length?<div className="shop-product-grid">{page.items.map(p=><ProductCard key={p.id} product={p} action={p.variants.length===1&&p.variants[0].unit==='EACH'?<ProductSelection key={[p.id,p.version,...p.variants.map(v=>v.price_revision_id)].join(':')} product={p} compact/>:undefined}/>)}</div>:<EmptyState><p>No hay productos publicados en esta categoría.</p></EmptyState>}{page.next_cursor&&<Link className="shop-button-secondary" href={'/tienda/buscar?'+new URLSearchParams({category:category.id,after:page.next_cursor})}>Ver más de esta categoría</Link>}</>;}

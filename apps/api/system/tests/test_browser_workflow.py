@@ -49,7 +49,7 @@ _REPORT_MAX_RESULTS = 2
 _REPORT_MAX_ERRORS = 4
 _LOCATION_MAX_PATH = 1024
 _LOCATION_MAX_COLUMN = 10000
-_BROWSER_CASES = {
+_CORE_BROWSER_CASES = {
     # Playwright 1.65 JSON spec.file is relative to config.rootDir (testDir).
     "catalog.spec.ts": frozenset({
         "catalog-journey", "catalog-readonly", "catalog-revoked", "catalog-stale",
@@ -67,6 +67,8 @@ _BROWSER_CASES = {
     "hardware.spec.ts": frozenset({"hardware-journey", "hardware-recovery"}),
     "orders.spec.ts": frozenset({"orders-journey"}),
 }
+_WEB_BROWSER_CASES = {'storefront.spec.ts': frozenset({'storefront-purchase', 'storefront-recovery'})}
+_BROWSER_CASES = {**_CORE_BROWSER_CASES, **_WEB_BROWSER_CASES}
 _FAILED_RESULT_STATES = frozenset({"failed", "timedOut", "interrupted"})
 _TEST_OUTCOMES = frozenset({"expected", "unexpected", "flaky", "skipped"})
 _GLOBAL_LOGIN_LIMIT = 30
@@ -264,6 +266,8 @@ def _assert_browser_exit(test: unittest.TestCase, browser, report_path: Path, ar
         test.assertEqual(exit_code, 0, f"Browser failure; inspect {artifacts}/browser.log")
     finally:
         report_path.unlink(missing_ok=True)
+        for context in artifacts.glob('playwright-results/**/error-context*.md'):
+            context.unlink()
 
 
 class BrowserLoginBudgetTests(unittest.TestCase):
@@ -427,6 +431,14 @@ class BrowserFailureDiagnosticsTests(unittest.TestCase):
             self.report()
             self.set_result(errors=[{"location": self.location()}], errorLocation=other)
             self.assertEqual(_safe_browser_failure_summary(self.report_path), "diagnostic_unavailable")
+
+    def test_raw_browser_context_with_filled_credentials_is_not_retained(self):
+        folder=Path(self.temporary.name)/'playwright-results'/'fictional-case'
+        folder.mkdir(parents=True)
+        context=folder/'error-context.md';context.write_text('fictional-test-credential')
+        with self.assertRaises(AssertionError),redirect_stdout(StringIO()):
+            _assert_browser_exit(self, Mock(wait=Mock(return_value=1)), self.report_path, Path(self.temporary.name))
+        self.assertFalse(context.exists());self.assertFalse(self.report_path.exists())
 
     def test_untrusted_error_paths_are_unavailable(self):
         expected = self.location()["file"]
@@ -732,7 +744,7 @@ class OperatorBrowserTests(LiveServerTestCase):
                    MIRA_E2E_PASSWORD=password, MIRA_RUN_BROWSER_TESTS="1")
         pnpm = shutil.which("pnpm")
         self.assertIsNotNone(pnpm, "Locked pnpm must be available; do not install a global replacement")
-        self.assertEqual(sum(len(cases) for cases in _BROWSER_CASES.values()),27)
+        self.assertEqual(sum(len(cases) for cases in _CORE_BROWSER_CASES.values()),27)
         self.assertEqual(_LOGIN_RESERVATIONS_PER_PROJECT,30)
         self.assertFalse(LoginAttemptWindow.objects.exists(), "Unexpected pre-existing browser login budget")
         print("BROWSER_LOGIN_BUDGET_INITIAL=30", flush=True)
@@ -769,7 +781,7 @@ class OperatorBrowserTests(LiveServerTestCase):
                         os.close(report_fd)
                         try:
                             browser_env = {**env, "PLAYWRIGHT_JSON_OUTPUT_FILE": str(report_path)}
-                            browser = subprocess.Popen([pnpm, "exec", "playwright", "test", f"--project={project}",
+                            browser = subprocess.Popen([pnpm, "exec", "playwright", "test", *sorted(_CORE_BROWSER_CASES), f"--project={project}",
                                                         "--reporter=list,json"], cwd=web, env=browser_env,
                                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                                        start_new_session=True)
@@ -789,7 +801,7 @@ class OperatorBrowserTests(LiveServerTestCase):
                                         line = lines.get(timeout=.2)
                                     except Empty:
                                         continue
-                                    log.write(line)
+                                    log.write(line.replace(password, "[REDACTED]"))
                                     log.flush()
                                     if "MIRA_BROWSER_CONTROL=" in line:
                                         # Test-process IPC, never an HTTP endpoint or runtime adapter.
@@ -1220,3 +1232,15 @@ class OperatorBrowserTests(LiveServerTestCase):
             self.assertEqual(position.on_hand, sum(StockLotBalance.objects.filter(lot__variant_id=position.variant_id).values_list("quantity", flat=True)))
             self.assertEqual(position.movements.filter(kind="CONSUMPTION").count(), 1)
         print("ORDERS_BROWSER_PERSISTENCE_PASS: 4 fictional unsettled orders; 4 original reservations consumed once; 22 operations/events/Audit, 2 explicit mass verifications; lost create and cross-tab recovery without financial records", flush=True)
+
+        # Only after every original domain/Audit assertion passed: additional,
+        # separately bounded storefront workload under the same native DB owner.
+        from .storefront_browser import run_storefront_browser
+        run_storefront_browser(self, password=password, frontend_origin=origin)
+
+
+    @unittest.skipUnless(os.environ.get('MIRA_RUN_STOREFRONT_BROWSER_TESTS') == '1', 'Targeted storefront workload requires explicit native opt-in')
+    def test_storefront_workflows_and_persisted_attribution(self):
+        assert_browser_database(self)
+        from .storefront_browser import run_storefront_browser
+        run_storefront_browser(self, password=secrets.token_urlsafe(32), build=True)

@@ -11,7 +11,9 @@ from .contracts import MeasurementUnit
 from .calculations import calculate_price
 
 _READERS = frozenset((Capability.ORDERS_QUOTE, Capability.ORDERS_CREATE, Capability.ORDERS_PREPARE,
-                     Capability.ORDERS_READY, Capability.ORDERS_FULFILL, Capability.ORDERS_RECONCILE))
+                     Capability.ORDERS_READY, Capability.ORDERS_FULFILL, Capability.ORDERS_RECONCILE,
+                     Capability.WEB_QUOTE, Capability.WEB_CREATE, Capability.CUSTOMER_PREPARE,
+                     Capability.CUSTOMER_READY, Capability.CUSTOMER_FULFILL, Capability.CUSTOMER_RECONCILE))
 
 
 def _rows(ids, *, lock):

@@ -384,3 +384,12 @@ def record_order_event(*, actor: ActorContext, event_id: UUID, subject_id: UUID,
     if action not in {"orders.quoted", "orders.created", "orders.prepared", "orders.ready", "orders.fulfilled", "orders.cancelled", "orders.expired", "orders.invalidated", "orders.reconciled"}:
         raise ValueError("Unknown Orders Audit action")
     return OrderAuditEntry.objects.create(actor_id=actor.actor_id, event_id=event_id, subject_id=subject_id, action=action).pk
+
+
+def record_storefront_revision(*, actor, revision_id, product_id, version):
+    from .models import CatalogStorefrontAuditEntry
+    if not transaction.get_connection("default").in_atomic_block or not isinstance(actor, ActorContext):
+        raise TransactionManagementError("Storefront metadata Audit requires caller transaction")
+    if any(not isinstance(value, UUID) for value in (revision_id, product_id)) or type(version) is not int or not 1 <= version <= 2**63-1:
+        raise ValueError("Typed storefront attribution required")
+    return CatalogStorefrontAuditEntry.objects.create(revision_id=revision_id, product_id=product_id, actor_id=actor.actor_id, version=version).pk

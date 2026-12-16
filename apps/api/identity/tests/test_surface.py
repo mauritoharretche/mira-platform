@@ -21,7 +21,8 @@ class IdentitySurfaceTests(SimpleTestCase):
 
         self.assertCountEqual(
             leaf_routes(get_resolver()),
-            ["api/v1/operator/orders/products", "api/v1/operator/orders/quotes", "api/v1/operator/orders/quotes/<str:quote_id>", "api/v1/operator/orders", "api/v1/operator/orders/<str:order_id>", "api/v1/operator/orders/<str:order_id>/prepare", "api/v1/operator/orders/<str:order_id>/ready", "api/v1/operator/orders/<str:order_id>/fulfill", "api/v1/operator/orders/<str:order_id>/cancel", "api/v1/operator/orders/<str:order_id>/reconcile", "api/v1/operator/orders/operations/<str:operation_id>", "api/v1/operator/pos/peripherals", "api/v1/operator/pos/peripherals/<str:device_id>/connection", "api/v1/operator/pos/measurements", "api/v1/operator/pos/sales/<str:sale_id>/receipt", "api/v1/operator/pos/outputs", "api/v1/operator/pos/outputs/<str:job_id>/resolve", "api/v1/operator/pos/peripheral-operations/<str:operation_id>", "api/v1/operator/catalog/pos-lookups", "api/v1/operator/pos/label-profiles", "api/v1/operator/pos/scans", "api/v1/operator/pos/registers", "api/v1/operator/pos/sessions",
+            ['api/v1/storefront/csrf', 'api/v1/storefront/session', 'api/v1/storefront/session/rotate', 'api/v1/storefront/session/logout', 'api/v1/storefront/catalog', 'api/v1/storefront/categories', 'api/v1/storefront/products/<str:slug>', 'api/v1/storefront/estimate', 'api/v1/storefront/quotes', 'api/v1/storefront/quotes/<str:quote_id>', 'api/v1/storefront/orders', 'api/v1/storefront/orders/<str:order_id>', 'api/v1/storefront/operations/<str:operation_id>', 'api/v1/operator/catalog/products/<str:product_id>/storefront', 'api/v1/operator/customer-orders', 'api/v1/operator/customer-orders/<str:order_id>', 'api/v1/operator/customer-orders/operations/<str:operation_id>', 'api/v1/operator/customer-orders/<str:order_id>/prepare', 'api/v1/operator/customer-orders/<str:order_id>/ready', 'api/v1/operator/customer-orders/<str:order_id>/fulfill', 'api/v1/operator/customer-orders/<str:order_id>/cancel', 'api/v1/operator/customer-orders/<str:order_id>/reconcile',
+             "api/v1/operator/orders/products", "api/v1/operator/orders/quotes", "api/v1/operator/orders/quotes/<str:quote_id>", "api/v1/operator/orders", "api/v1/operator/orders/<str:order_id>", "api/v1/operator/orders/<str:order_id>/prepare", "api/v1/operator/orders/<str:order_id>/ready", "api/v1/operator/orders/<str:order_id>/fulfill", "api/v1/operator/orders/<str:order_id>/cancel", "api/v1/operator/orders/<str:order_id>/reconcile", "api/v1/operator/orders/operations/<str:operation_id>", "api/v1/operator/pos/peripherals", "api/v1/operator/pos/peripherals/<str:device_id>/connection", "api/v1/operator/pos/measurements", "api/v1/operator/pos/sales/<str:sale_id>/receipt", "api/v1/operator/pos/outputs", "api/v1/operator/pos/outputs/<str:job_id>/resolve", "api/v1/operator/pos/peripheral-operations/<str:operation_id>", "api/v1/operator/catalog/pos-lookups", "api/v1/operator/pos/label-profiles", "api/v1/operator/pos/scans", "api/v1/operator/pos/registers", "api/v1/operator/pos/sessions",
              "api/v1/operator/pos/sessions/<str:session_id>", "api/v1/operator/pos/sessions/<str:session_id>/movements",
              "api/v1/operator/pos/sessions/<str:session_id>/counts", "api/v1/operator/pos/sessions/<str:session_id>/close",
              "api/v1/operator/pos/settlements", "api/v1/operator/pos/returns", "api/v1/operator/pos/financial-operations/<str:operation_id>",
@@ -81,10 +82,10 @@ class IdentitySurfaceTests(SimpleTestCase):
             settings.AUTHENTICATION_BACKENDS, ["django.contrib.auth.backends.ModelBackend"]
         )
 
-    def test_identity_owns_only_the_approved_abuse_budget_not_a_user_model(self) -> None:
-        self.assertEqual([model.__name__ for model in apps.get_app_config("identity").get_models()], ["LoginAttemptWindow"])
+    def test_identity_owns_abuse_budget_and_separate_fictional_guest_not_a_staff_user_model(self) -> None:
+        self.assertCountEqual([model.__name__ for model in apps.get_app_config("identity").get_models()], ["LoginAttemptWindow", "GuestIdentity", "GuestSession", "GuestAttemptWindow"])
         migrations = MigrationLoader(None).disk_migrations
-        self.assertEqual([name for app_label, name in migrations if app_label == "identity"], ["0001_login_attempt_window"])
+        self.assertCountEqual([name for app_label, name in migrations if app_label == "identity"], ["0001_login_attempt_window", "0002_guestidentity_guestattemptwindow_guestsession", "0003_guest_session_guards"])
 
 
 class IdentityDatabaseIsolationTests(TestCase):

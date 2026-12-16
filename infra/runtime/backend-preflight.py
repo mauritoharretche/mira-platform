@@ -58,7 +58,7 @@ def main():
          patch.object(psycopg.AsyncConnection, "connect", side_effect=RuntimeError("Preflight async SQL forbidden")) as asynchronous, \
          patch.object(socket, "socket", side_effect=RuntimeError("Preflight networking forbidden")) as network:
         django.setup()
-        for module in ("config.wsgi", "system.health", "system.observability", "system.tests.test_operational_recovery", "orders.http", "gunicorn.app.wsgiapp"):
+        for module in ("config.wsgi", "system.health", "system.observability", "system.tests.test_operational_recovery", "orders.http", "storefront.http", "gunicorn.app.wsgiapp"):
             importlib.import_module(module)
         runpy.run_path(str(ROOT / "infra/runtime/gunicorn.conf.py"))
         from django.test import Client
@@ -66,11 +66,14 @@ def main():
         require(response.status_code == 404, "Deployment-oriented operator denial failed")
         response = Client().post("/api/v1/operator/orders", HTTP_HOST="localhost")
         require(response.status_code == 404, "Deployment-oriented Orders denial failed")
+        for path in ('/api/v1/storefront/catalog', '/api/v1/storefront/session', '/api/v1/storefront/orders', '/api/v1/operator/customer-orders'):
+            response = Client().get(path, HTTP_HOST='localhost')
+            require(response.status_code == 404, 'Deployment-oriented storefront denial failed')
         for guard in (database, direct, asynchronous, network):
             guard.assert_not_called()
     print("OPS01_RUNTIME_PREFLIGHT=" + json.dumps({"runtime": "backend", "uid": os.getuid(), "gid": os.getgid(),
         "python": platform.python_version(), "runner_executed": True, "modules_imported": True,
-        "operator_denied": True, "database_connections": 0, "sockets_opened": 0, "leases_acquired": 0,
+        "operator_denied": True, "storefront_denied": True, "database_connections": 0, "sockets_opened": 0, "leases_acquired": 0,
         "migrations": 0, "writable_scratch": ["/tmp", "/control"], "public_paths": public}), flush=True)
 
 

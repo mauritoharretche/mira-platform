@@ -1,7 +1,12 @@
 import type { NextConfig } from "next";
 
 // These are the complete operator proxy surface, never an arbitrary URL proxy.
+const storefrontEndpoints = ['csrf', 'session', 'session/rotate', 'session/logout', 'catalog', 'categories',
+  'products/:slug', 'estimate', 'quotes', 'quotes/:quoteId', 'orders', 'orders/:orderId', 'operations/:operationId'];
 const endpoints = [
+  "catalog/products/:productId/storefront", "customer-orders", "customer-orders/:orderId",
+  "customer-orders/operations/:operationId", "customer-orders/:orderId/prepare", "customer-orders/:orderId/ready",
+  "customer-orders/:orderId/fulfill", "customer-orders/:orderId/cancel", "customer-orders/:orderId/reconcile",
   "orders/products", "orders/quotes", "orders/quotes/:quoteId", "orders", "orders/:orderId",
   "orders/:orderId/prepare", "orders/:orderId/ready", "orders/:orderId/fulfill", "orders/:orderId/cancel",
   "orders/:orderId/reconcile", "orders/operations/:operationId",
@@ -38,6 +43,7 @@ const endpoints = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  env: { MIRA_STOREFRONT_BUILD_DISABLED: process.env.MIRA_DEPLOYMENT_BUILD === "1" ? "1" : "0" },
   async rewrites() {
     const origin = new URL(process.env.MIRA_API_BASE_URL ?? "http://127.0.0.1:8000");
     if (!["http:", "https:"].includes(origin.protocol) || origin.username || origin.password ||
@@ -46,13 +52,13 @@ const nextConfig: NextConfig = {
       throw new Error("The operator demo requires a loopback API origin.");
     }
     if (process.env.MIRA_DEPLOYMENT_BUILD === "1") return [];
-    return endpoints.map((endpoint) => ({
+    return [...storefrontEndpoints.map((endpoint) => ({ source: `/api/v1/storefront/${endpoint}`, destination: `${origin.origin}/api/v1/storefront/${endpoint}` })), ...endpoints.map((endpoint) => ({
       source: `/api/v1/operator/${endpoint}`,
       destination: `${origin.origin}/api/v1/operator/${endpoint}`,
-    }));
+    }))];
   },
   async headers() {
-    return [{ source: "/:path*", headers: [
+    return [{ source: "/tienda/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Cache-Control", value: "private, no-store" }] }, { source: "/:path*", headers: [
       { key: "X-Content-Type-Options", value: "nosniff" },
       { key: "X-Frame-Options", value: "DENY" },
       { key: "Referrer-Policy", value: "same-origin" },

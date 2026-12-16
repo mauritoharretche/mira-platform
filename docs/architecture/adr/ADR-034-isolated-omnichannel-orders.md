@@ -1,6 +1,6 @@
 # ADR-034: Isolated omnichannel order engine
 
-- Status: Proposed
+- Status: Accepted
 - Human owner: Mauro Harretche
 - Scope: ORDERS-01, internal fictional operator only
 
@@ -98,4 +98,4 @@ Follow the ORDERS-01 plan's concurrency, rollback, security, exact-mass, recover
 native E2E and restore reconciliation gates. Partial browser/automated evidence is
 not WCAG certification, real hardware testing or production readiness. ADR-018
 controls canonical digest publication, four CI jobs and separate SHA-bound squash
-merge approval. This Proposed ADR is not acceptance or operational activation.
+merge approval. Acceptance under the WEB-01 mandate is limited to the verified merged internal operator scope. It does not authorize storefront, publication or operational activation.

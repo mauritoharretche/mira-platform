@@ -56,18 +56,21 @@ def _quote_snapshot(quote):
         "expires_at": quote.expires_at.isoformat(), "created_at": quote.created_at.isoformat(), **quote.snapshot}
 
 
-def _owned_order(actor, order_id, *, lock=False):
+def _owned_order(actor, order_id, *, lock=False, customer_owner=None, customer_staff=False):
     rows = Order.objects
     if lock:
         rows = rows.select_for_update()
-    order = rows.filter(pk=uuid(order_id), actor_id=actor.actor_id).first()
+    rows = rows.filter(channel='ISOLATED_STOREFRONT', guest_owner__isnull=False) if customer_owner is not None or customer_staff else rows.filter(channel='INTERNAL_OPERATOR', guest_owner__isnull=True)
+    if not customer_staff:
+        rows = rows.filter(guest_owner_id=customer_owner) if customer_owner is not None else rows.filter(actor_id=actor.actor_id)
+    order = rows.filter(pk=uuid(order_id)).first()
     if order is None:
         raise OrderNotFoundError("Order not found")
     return order
 
 
 def _reservation(principal, order, capability):
-    result = inventory_orders.inspect_order(principal=principal, reservation_id=order.reservation_id, order_id=order.pk, capability=capability)
+    result = inventory_orders.inspect_order(principal=principal, reservation_id=order.reservation_id, order_id=order.pk, capability=capability, customer_owner=order.guest_owner_id)
     expected = {str(line.variant_id): line.base_quantity for line in order.lines.all()}
     actual = {}
     for row in result['allocations']:
@@ -133,8 +136,8 @@ def _complete(order, reservation):
             raise OrderConflictError("Fresh verified matching fictional mass required")
 
 
-def _make_quote(principal, actor, operation_id, payload):
-    capability = Capability.ORDERS_QUOTE
+def _make_quote(principal, actor, operation_id, payload, *, customer_owner=None):
+    capability = Capability.WEB_QUOTE if customer_owner is not None else Capability.ORDERS_QUOTE
     ids = tuple(UUID(line['variant_id']) for line in payload['lines'])
     variants = {v['variant_id']: v for v in catalog_orders.order_variants(principal=principal, variant_ids=ids, capability=capability)}
     stocks = inventory_orders.order_stock(principal=principal, variant_ids=ids, capability=capability)
@@ -154,50 +157,63 @@ def _make_quote(principal, actor, operation_id, payload):
             total += amount
             if amount > Decimal(MAX_MONEY) or total > Decimal(MAX_MONEY):
                 raise OrderValidationError("Order monetary overflow")
-            rows.append({**request, 'commercial': v, 'base_quantity': str(base), 'accounting_unit': accounting_unit,
+            presentation = {}
+            if customer_owner is not None:
+                from catalog.storefront import checkout_presentation
+                presentation = {'storefront': checkout_presentation(principal=principal, variant_id=identifier,
+                    quantity=request['quantity'], unit=request['unit'], capability=capability)}
+            rows.append({**request, **presentation, 'commercial': v, 'base_quantity': str(base), 'accounting_unit': accounting_unit,
                 'amount_ars': format(amount, '.2f'), 'rounding': 'HALF_EVEN_CENTS_PER_LINE', 'requested_mass_is_measurement': False})
-    quote = OrderQuote.objects.create(actor_id=actor.actor_id, snapshot={'lines': rows, 'total_ars': format(total, '.2f'), 'currency': 'ARS'}, expires_at=timezone.now() + timedelta(seconds=QUOTE_SECONDS))
+    quote = OrderQuote.objects.create(actor_id=actor.actor_id, guest_owner_id=customer_owner, channel='ISOLATED_STOREFRONT' if customer_owner is not None else 'INTERNAL_OPERATOR', snapshot={'lines': rows, 'total_ars': format(total, '.2f'), 'currency': 'ARS'}, expires_at=timezone.now() + timedelta(seconds=QUOTE_SECONDS))
     _event(actor, operation_id, quote, 'orders.quoted')
     return _quote_snapshot(quote)
 
 
-def _create(principal, actor, operation_id, payload):
-    quote = OrderQuote.objects.select_for_update().filter(pk=uuid(payload['quote_id']), actor_id=actor.actor_id).first()
+def _create(principal, actor, operation_id, payload, *, customer_owner=None):
+    capability = Capability.WEB_CREATE if customer_owner is not None else Capability.ORDERS_CREATE
+    channel = 'ISOLATED_STOREFRONT' if customer_owner is not None else 'INTERNAL_OPERATOR'
+    quote = OrderQuote.objects.select_for_update().filter(pk=uuid(payload['quote_id']), actor_id=actor.actor_id, guest_owner_id=customer_owner, channel=channel).first()
     if quote is None:
         raise OrderNotFoundError("Quote not found")
     if quote.state != 'QUOTED' or quote.expires_at <= timezone.now():
         raise OrderConflictError("Quote expired or already consumed")
     ids = tuple(UUID(line['variant_id']) for line in quote.snapshot['lines'])
-    variants = {r['variant_id']: r for r in catalog_orders.order_variants(principal=principal, variant_ids=ids, capability=Capability.ORDERS_CREATE)}
+    variants = {r['variant_id']: r for r in catalog_orders.order_variants(principal=principal, variant_ids=ids, capability=capability)}
     lines = []
     for row in quote.snapshot['lines']:
         if variants.get(row['variant_id']) != row['commercial']:
             raise OrderConflictError("Commercial snapshot changed; request a new quote explicitly")
         amount = catalog_orders.order_amount(principal=principal, variant_id=UUID(row['variant_id']),
-            quantity=Decimal(row['quantity']), unit=MeasurementUnit(row['unit']), capability=Capability.ORDERS_CREATE)
+            quantity=Decimal(row['quantity']), unit=MeasurementUnit(row['unit']), capability=capability)
         if format(amount, '.2f') != row['amount_ars']:
             raise OrderConflictError("Quoted arithmetic changed")
+        if customer_owner is not None:
+            from catalog.storefront import checkout_presentation
+            current = checkout_presentation(principal=principal, variant_id=UUID(row['variant_id']),
+                quantity=row['quantity'], unit=row['unit'], capability=capability)
+            if current != row.get('storefront'):
+                raise OrderConflictError('Publication or quantity policy changed; request a new quote explicitly')
         lines.append(ReservationLine(UUID(row['variant_id']), int(row['base_quantity']), InventoryUnit(row['accounting_unit'])))
     if quote.expires_at <= timezone.now():
         raise OrderConflictError("Quote expired while acquiring locks")
     identifier = uuid4(); expires = timezone.now() + timedelta(seconds=RESERVATION_SECONDS)
     reservation = inventory_orders.reserve_order(principal=principal, operation_id=uuid5(operation_id, 'orders.reserve'),
-        order_id=identifier, expires_at=expires, lines=tuple(lines))
+        order_id=identifier, expires_at=expires, lines=tuple(lines), customer_owner=customer_owner)
     if reservation['effective_state'] != 'ACTIVE' or len(reservation['allocations']) > MAX_ALLOCATIONS:
         raise OrderConflictError("Bounded active reservation required")
-    order = Order.objects.create(id=identifier, actor_id=actor.actor_id, quote=quote, method=payload['method'],
+    order = Order.objects.create(id=identifier, actor_id=actor.actor_id, quote=quote, guest_owner_id=customer_owner, channel=channel, method=payload['method'],
         total_ars=Decimal(quote.snapshot['total_ars']), reservation_id=UUID(reservation['id']), reservation_expires_at=expires)
     for index, row in enumerate(quote.snapshot['lines'], 1):
         OrderLine.objects.create(order=order, ordinal=index, variant_id=UUID(row['variant_id']), base_quantity=int(row['base_quantity']),
             unit=row['accounting_unit'], amount_ars=Decimal(row['amount_ars']), snapshot=row)
     quote.state = 'CONSUMED'; quote.save(update_fields=['state'])
     _event(actor, operation_id, quote, 'orders.created', order=order, details={'method': order.method, 'reservation_id': str(order.reservation_id)})
-    return _snapshot(principal, order, Capability.ORDERS_CREATE)
+    return _snapshot(principal, order, capability)
 
 
-def _transition(principal, actor, operation_id, action, payload):
-    capability = CAPABILITIES[action]
-    order = _owned_order(actor, payload['order_id'], lock=True)
+def _transition(principal, actor, operation_id, action, payload, *, customer=False):
+    capability = getattr(Capability, 'CUSTOMER_' + action.name) if customer else CAPABILITIES[action]
+    order = _owned_order(actor, payload['order_id'], lock=True, customer_staff=customer)
     if order.version != int(payload['expected_version']) or order.version >= MAX_INTEGER or order.events.count() >= MAX_EVENTS:
         raise OrderConflictError("Order version changed or history bound reached")
     if order.state in TERMINAL:
@@ -209,7 +225,7 @@ def _transition(principal, actor, operation_id, action, payload):
     if action is OrderAction.RECONCILE:
         original_effective = reservation['effective_state']
         inventory_orders.reconcile_order_reservation(principal=principal, operation_id=uuid5(operation_id, 'orders.reconcile'),
-            reservation_id=order.reservation_id, order_id=order.pk, commercial_invalid=not commercial_valid)
+            reservation_id=order.reservation_id, order_id=order.pk, commercial_invalid=not commercial_valid, customer_owner=order.guest_owner_id)
         if original_effective != 'ACTIVE' or not commercial_valid:
             order.state = 'EXPIRED' if original_effective == 'EXPIRED' else 'INVALIDATED'
         event = 'orders.' + order.state.lower() if order.state in TERMINAL else 'orders.reconciled'
@@ -253,11 +269,11 @@ def _transition(principal, actor, operation_id, action, payload):
             if order.state != 'READY':
                 raise OrderConflictError("Only READY orders can be fulfilled")
             _complete(order, reservation)
-            trace = inventory_orders.finish_order_reservation(principal=principal, operation_id=uuid5(operation_id, 'orders.fulfill'), reservation_id=order.reservation_id, order_id=order.pk, consume=True)
+            trace = inventory_orders.finish_order_reservation(principal=principal, operation_id=uuid5(operation_id, 'orders.fulfill'), reservation_id=order.reservation_id, order_id=order.pk, consume=True, customer_owner=order.guest_owner_id)
             order.state = 'FULFILLED'; event = 'orders.fulfilled'
             details = {'method': order.method, 'designation': 'FICTIONAL_UNSETTLED', 'movements': [a['movement_id'] for a in trace['allocations']]}
         elif action is OrderAction.CANCEL:
-            inventory_orders.finish_order_reservation(principal=principal, operation_id=uuid5(operation_id, 'orders.cancel'), reservation_id=order.reservation_id, order_id=order.pk, consume=False)
+            inventory_orders.finish_order_reservation(principal=principal, operation_id=uuid5(operation_id, 'orders.cancel'), reservation_id=order.reservation_id, order_id=order.pk, consume=False, customer_owner=order.guest_owner_id)
             order.state = 'CANCELLED'; event = 'orders.cancelled'; details = {'reason': payload['reason']}
         else:
             raise OrderValidationError("Unsupported transition")
@@ -278,7 +294,7 @@ def execute(*, principal, action: OrderAction, operation_id: UUID, payload: dict
     digest = hashlib.sha256(json.dumps({'actor_id': actor.actor_id, 'action': action.value, 'payload': request}, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode()).hexdigest()
     prior = OrderOperation.objects.select_for_update().filter(pk=operation_id).first()
     if prior:
-        if prior.actor_id != actor.actor_id or prior.action != action.value or prior.request_sha256 != digest:
+        if prior.channel != "INTERNAL_OPERATOR" or prior.actor_id != actor.actor_id or prior.action != action.value or prior.request_sha256 != digest:
             raise OrderConflictError("Operation UUID belongs to different actor/action/content")
         return _receipt(prior)
     if action is OrderAction.QUOTE:
@@ -300,7 +316,7 @@ def _receipt(operation):
 @isolated_orders
 def lookup_operation(*, principal, operation_id: UUID):
     actor = require_capability(principal=principal, capability=Capability.ORDERS_RECOVER)
-    operation = OrderOperation.objects.filter(pk=_uuid(operation_id), actor_id=actor.actor_id).first()
+    operation = OrderOperation.objects.filter(pk=_uuid(operation_id), actor_id=actor.actor_id, channel="INTERNAL_OPERATOR").first()
     if operation is None:
         raise OrderNotFoundError("Operation not observed; absence is not proof of failure")
     return _receipt(operation)
@@ -309,7 +325,7 @@ def lookup_operation(*, principal, operation_id: UUID):
 @isolated_orders
 def read_quote(*, principal, quote_id: UUID):
     actor = require_capability(principal=principal, capability=Capability.ORDERS_QUOTE)
-    quote = OrderQuote.objects.filter(pk=_uuid(quote_id), actor_id=actor.actor_id).first()
+    quote = OrderQuote.objects.filter(pk=_uuid(quote_id), actor_id=actor.actor_id, channel="INTERNAL_OPERATOR").first()
     if quote is None:
         raise OrderNotFoundError("Quote not found")
     return _quote_snapshot(quote)
@@ -329,7 +345,7 @@ def list_orders(*, principal, search='', state='', after: UUID | None = None):
     actor = require_capability(principal=principal, capability=Capability.ORDERS_READ)
     if not isinstance(search, str) or len(search) > 64 or search and not search.isprintable() or state and state not in STATES:
         raise OrderValidationError("Bounded search/state required")
-    rows = Order.objects.filter(actor_id=actor.actor_id).annotate(search_id=Cast('id', CharField())).order_by('-created_at', '-id')
+    rows = Order.objects.filter(actor_id=actor.actor_id, channel="INTERNAL_OPERATOR").annotate(search_id=Cast('id', CharField())).order_by('-created_at', '-id')
     if search:
         rows = rows.filter(Q(search_id__startswith=search) | Q(lines__snapshot__commercial__product_name__istartswith=search) | Q(lines__snapshot__commercial__sku__istartswith=search)).distinct()
     if state:

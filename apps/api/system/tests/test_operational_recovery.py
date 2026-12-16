@@ -70,22 +70,100 @@ def reconcile_orders(test):
     from inventory.models import StockReservation
     principal = authenticate(username="fictional-recovery-orders", password=PASSWORD)
     test.assertIsNotNone(principal)
-    test.assertEqual(Order.objects.count(), 2)
-    test.assertCountEqual(Order.objects.values_list("state", flat=True), ["RESERVED", "FULFILLED"])
-    for order in Order.objects.all():
+    test.assertEqual(Order.objects.filter(channel='INTERNAL_OPERATOR').count(), 2)
+    test.assertCountEqual(Order.objects.filter(channel="INTERNAL_OPERATOR").values_list("state", flat=True), ["RESERVED", "FULFILLED"])
+    for order in Order.objects.filter(channel="INTERNAL_OPERATOR"):
         result = application.read_order(principal=principal, order_id=order.pk)
         test.assertEqual((result["id"], result["state"]), (str(order.pk), order.state))
         reservation = StockReservation.objects.get(pk=order.reservation_id)
         test.assertEqual((reservation.source, reservation.reference), ("ORDERS-01", str(order.pk)))
         test.assertEqual(reservation.state, "ACTIVE" if order.state == "RESERVED" else "CONSUMED")
     test.assertEqual(OrderEvent.objects.count(), OrderAuditEntry.objects.count())
-    test.assertEqual(OrderOperation.objects.count(), OrderEvent.objects.count())
-    for operation in OrderOperation.objects.all():
+    test.assertEqual(OrderOperation.objects.filter(channel="INTERNAL_OPERATOR").count(), OrderEvent.objects.filter(quote__channel="INTERNAL_OPERATOR").count())
+    for operation in OrderOperation.objects.filter(channel="INTERNAL_OPERATOR"):
         recovered = application.lookup_operation(principal=principal, operation_id=operation.pk)
         test.assertEqual((recovered["result"], recovered["request_sha256"]), (operation.result, operation.request_sha256))
         event = OrderEvent.objects.get(operation_id=operation.pk)
         audit = OrderAuditEntry.objects.get(event_id=event.pk)
         test.assertEqual((audit.actor_id, audit.action), (operation.actor_id, event.action))
+
+
+def build_storefront_recovery(test):
+    from storefront.tests.fixtures import prepare_storefront, customer_staff, guest, quote, create, command
+    from orders import customer
+    from inventory.quantities import format_quantity
+    from django.utils import timezone
+    from uuid import uuid4
+    _, _, _, variants, _ = prepare_storefront(prefix='FIC-WEB-RESTORE')
+    principal = guest()
+    staff = customer_staff('fictional-recovery-storefront-staff')
+    reserved = create(principal, quote(principal, variants[0]))['result']
+    quoted = quote(principal, variants[1], '100.000', 'G')
+    fulfilled = create(principal, quoted)['result']
+    test.assertEqual(create(principal, quoted)['outcome'], 'REJECTED')
+    detail = customer.read_order(principal=staff, order_id=UUID(fulfilled['id']))
+    for allocation in detail['reservation']['allocations']:
+        line = next(row for row in detail['lines'] if row['variant_id'] == allocation['variant_id'])
+        amount = format_quantity(int(allocation['base_quantity']), 'G')
+        evidence = {'id': str(uuid4()), 'net': amount, 'unit': 'G', 'resolution': '0.001',
+            'observed_at': timezone.now().isoformat(), 'provenance': 'FICTIONAL_MANUAL', 'verified': True, 'stable': True}
+        result = command(staff, 'prepare', {'order_id': detail['id'], 'expected_version': detail['version'],
+            'line_id': line['id'], 'allocation_id': allocation['id'], 'quantity': amount, 'unit': 'G', 'measurement': evidence})
+        test.assertEqual(result['outcome'], 'COMMITTED'); detail = result['result']
+    for action in ('ready', 'fulfill'):
+        result = command(staff, action, {'order_id': detail['id'], 'expected_version': detail['version']})
+        test.assertEqual(result['outcome'], 'COMMITTED'); detail = result['result']
+    test.assertEqual(reserved['state'], 'RESERVED')
+    test.assertEqual(customer.read_order(principal=principal, order_id=UUID(detail['id']))['state'], 'FULFILLED')
+
+
+def reconcile_storefront(test):
+    from django.contrib.auth import authenticate
+    from storefront.tests.fixtures import PASSWORD
+    from catalog.models import StorefrontPublication, StorefrontPublicationRevision
+    from identity.models import GuestIdentity, GuestSession
+    from orders import customer
+    from orders.models import Order, OrderOperation, OrderEvent
+    from audit.models import CatalogStorefrontAuditEntry, OrderAuditEntry
+    from inventory.models import StockReservation
+    staff = authenticate(username='fictional-recovery-storefront-staff', password=PASSWORD)
+    test.assertIsNotNone(staff)
+    test.assertEqual(GuestIdentity.objects.count(), 1)
+    test.assertEqual(GuestSession.objects.count(), 1)
+    guest_session = GuestSession.objects.select_related('owner').get()
+    test.assertRegex(guest_session.token_sha256, r'^[a-f0-9]{64}$')
+    test.assertEqual(guest_session.expires_at, guest_session.owner.expires_at)
+    test.assertIsNone(guest_session.invalidated_at)
+    test.assertEqual(StorefrontPublication.objects.count(), 2)
+    test.assertEqual(StorefrontPublicationRevision.objects.count(), 2)
+    for revision in StorefrontPublicationRevision.objects.all():
+        audit = CatalogStorefrontAuditEntry.objects.get(revision_id=revision.pk)
+        test.assertEqual((audit.actor_id, audit.version, audit.product_id), (revision.actor_id, revision.version, revision.publication_id))
+    orders = Order.objects.filter(channel=customer.CHANNEL)
+    test.assertCountEqual(orders.values_list('state', flat=True), ['RESERVED', 'FULFILLED'])
+    for order in orders:
+        test.assertEqual(order.guest_owner_id, guest_session.owner_id)
+        test.assertEqual(order.actor_id, 'guest:' + str(guest_session.owner_id))
+        restored = customer.read_order(principal=staff, order_id=order.pk)
+        test.assertEqual((restored['id'], restored['state']), (str(order.pk), order.state))
+        reservation = StockReservation.objects.get(pk=order.reservation_id)
+        test.assertEqual((reservation.actor_id, reservation.source, reservation.reference), (order.actor_id, 'ORDERS-WEB', str(order.pk)))
+    operations = OrderOperation.objects.filter(channel=customer.CHANNEL)
+    test.assertEqual(operations.count(), 8)
+    test.assertEqual(operations.filter(outcome='REJECTED').count(), 1)
+    for operation in operations:
+        test.assertEqual(operation.guest_owner_id, guest_session.owner_id)
+        digest = hashlib.sha256(json.dumps({'actor_id': operation.actor_id, 'channel': customer.CHANNEL,
+            'action': operation.action, 'payload': operation.request}, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode()).hexdigest()
+        test.assertEqual(operation.request_sha256, digest)
+        events = OrderEvent.objects.filter(operation_id=operation.pk)
+        test.assertEqual(events.count(), int(operation.outcome == 'COMMITTED'))
+        if operation.outcome == 'COMMITTED':
+            event = events.get(); audit = OrderAuditEntry.objects.get(event_id=event.pk)
+            test.assertEqual((audit.actor_id, audit.action), (operation.actor_id, event.action))
+        if operation.actor_id == str(staff.pk):
+            test.assertEqual(customer.lookup_operation(principal=staff, operation_id=operation.pk)['result'], operation.result)
+    test.assertEqual(OrderEvent.objects.count(), OrderAuditEntry.objects.count())
 
 
 @skipUnless(os.environ.get("MIRA_OPS_DRILL_PHASE") == "source", "Disposable recovery source opt-in only")
@@ -113,7 +191,9 @@ class SourceRecoveryTests(FinancialFixture, TransactionTestCase):
         fulfilled = transition(order_actor, prepare(order_actor, fulfilled), "ready")
         transition(order_actor, fulfilled, "fulfill")
         self.assertEqual(reserved["state"], "RESERVED")
+        build_storefront_recovery(self)
         reconcile_orders(self)
+        reconcile_storefront(self)
         self.reconcile_financial()
         private_json("source-snapshot.json", snapshot())
         os.mkfifo(CONTROL / "release", 0o600)
@@ -126,6 +206,7 @@ class SourceRecoveryTests(FinancialFixture, TransactionTestCase):
             os.close(descriptor)
         self.reconcile_financial()
         reconcile_orders(self)
+        reconcile_storefront(self)
         print("OPS01_SOURCE_RECONCILED=PASS", flush=True)
 
 
@@ -140,6 +221,7 @@ class RestoredRecoveryTests(TransactionTestCase):
         self.assertEqual(snapshot(), expected)
         self.reconcile_financial()
         reconcile_orders(self)
+        reconcile_storefront(self)
         from pos.models import FinancialOperation, SaleSettlement, SaleReturn
         self.assertEqual(SaleSettlement.objects.count(), 1)
         self.assertEqual(SaleReturn.objects.count(), 1)

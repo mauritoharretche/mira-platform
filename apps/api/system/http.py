@@ -83,7 +83,13 @@ class OperatorResponseMiddleware:
 
     def __call__(self, request):
         operator = request.path.startswith(PREFIX)
-        if operator and not settings.OPERATOR_HTTP_ENABLED:
+        storefront = request.path.startswith('/api/v1/storefront/')
+        restricted = operator and (request.path.startswith(PREFIX+'customer-orders') or request.path.endswith('/storefront'))
+        if (storefront or restricted) and (not _orders_destination_is_safe() or getattr(settings, 'STOREFRONT_TEST_ENABLED', False) is not True):
+            response = error_response('not_found', 404)
+        elif storefront:
+            response = self.get_response(request)
+        elif operator and not settings.OPERATOR_HTTP_ENABLED:
             response = error_response("not_found", 404)
         elif operator and request.path.startswith(PREFIX + "orders") and not _orders_destination_is_safe():
             response = error_response("unavailable", 503)
@@ -91,7 +97,7 @@ class OperatorResponseMiddleware:
             response = error_response("unavailable", 503)
         else:
             response = self.get_response(request)
-        if operator:
+        if operator or storefront:
             if response.status_code >= 500:
                 response = error_response("unavailable", 503)
             elif response.status_code >= 400 and not response.get("Content-Type", "").startswith("application/json"):
@@ -101,6 +107,8 @@ class OperatorResponseMiddleware:
                 for header in ("Allow", "Retry-After"):
                     if header in original:
                         response[header] = original[header]
+            if storefront:
+                response["X-Robots-Tag"] = "noindex, nofollow"
             response["Cache-Control"] = "no-store"
             response["X-Content-Type-Options"] = "nosniff"
             response["X-Frame-Options"] = "DENY"

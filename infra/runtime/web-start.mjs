@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { accessSync, constants, readdirSync, statSync } from "node:fs";
+import { accessSync, constants, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { validateRuntime } from "./web-runtime.mjs";
@@ -26,6 +26,11 @@ if (process.argv.slice(2).join(" ") === "--runtime-preflight") {
       if (parent.uid !== 0 || parent.gid !== 0 || (parent.mode & 0o777) !== 0o755) throw new Error("Public directory permissions invalid");
     }
   }
+  const required = JSON.parse(readFileSync('/app/apps/web/.next/required-server-files.json', 'utf8'));
+  if (required.config.env.MIRA_STOREFRONT_BUILD_DISABLED !== '1') throw new Error('Storefront deployment build not disabled');
+  const routes = JSON.parse(readFileSync('/app/apps/web/.next/routes-manifest.json', 'utf8'));
+  const rewrites = Array.isArray(routes.rewrites) ? routes.rewrites : Object.values(routes.rewrites).flat();
+  if (rewrites.some(route => route.source.startsWith('/api/v1/storefront') || route.source.startsWith('/api/v1/operator'))) throw new Error('Commerce proxy in deployment build');
   accessSync(tmpdir(), constants.W_OK);
   accessSync("/app/apps/web/.next/static", constants.R_OK | constants.X_OK);
   const syntax = spawnSync(process.execPath, ["--check", "/app/apps/web/server.js"], { encoding: "utf8", timeout: 10000 });
@@ -37,7 +42,7 @@ if (process.argv.slice(2).join(" ") === "--runtime-preflight") {
     }
   };
   scan("/app");
-  console.log("OPS01_RUNTIME_PREFLIGHT=" + JSON.stringify({ runtime: "frontend", uid: process.getuid(), gid: process.getgid(), node: process.versions.node, entrypoint_executed: true, standalone_syntax: true, source_writable: false, database_connections: 0, leases_acquired: 0, servers_started: 0 }));
+  console.log("OPS01_RUNTIME_PREFLIGHT=" + JSON.stringify({ runtime: "frontend", uid: process.getuid(), gid: process.getgid(), node: process.versions.node, entrypoint_executed: true, standalone_syntax: true, source_writable: false, database_connections: 0, leases_acquired: 0, servers_started: 0, storefront_disabled: true, commerce_proxy_disabled: true }));
   process.exit(0);
 }
 const child = spawn(process.execPath, ["/app/apps/web/server.js"], { stdio: "inherit", env: process.env });

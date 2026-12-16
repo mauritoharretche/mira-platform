@@ -8,6 +8,8 @@ from .contracts import EVENTS, MAX_INTEGER, STATES
 
 class OrderQuote(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    guest_owner = models.ForeignKey('identity.GuestIdentity', null=True, on_delete=models.PROTECT)
+    channel = models.CharField(max_length=24, default="INTERNAL_OPERATOR")
     actor_id = models.CharField(max_length=128)
     snapshot = models.JSONField()
     state = models.CharField(max_length=12, default="QUOTED")
@@ -15,11 +17,13 @@ class OrderQuote(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        constraints = [models.CheckConstraint(condition=models.Q(state__in=["QUOTED", "CONSUMED"]), name="orders_quote_state")]
+        constraints = [models.CheckConstraint(condition=models.Q(state__in=["QUOTED", "CONSUMED"]), name="orders_quote_state"),
+            models.CheckConstraint(condition=models.Q(channel="INTERNAL_OPERATOR", guest_owner__isnull=True) | models.Q(channel="ISOLATED_STOREFRONT", guest_owner__isnull=False), name="orders_quote_owner")]
 
 
 class Order(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    guest_owner = models.ForeignKey('identity.GuestIdentity', null=True, on_delete=models.PROTECT)
     actor_id = models.CharField(max_length=128, db_index=True)
     quote = models.OneToOneField(OrderQuote, on_delete=models.PROTECT, related_name="order")
     channel = models.CharField(max_length=24, default="INTERNAL_OPERATOR")
@@ -35,10 +39,11 @@ class Order(models.Model):
 
     class Meta:
         permissions = [(value, "Can " + value + " isolated Orders") for value in (
-            "discover", "read", "quote", "create", "prepare", "ready", "fulfill", "cancel", "reconcile", "recover")]
+            "discover", "read", "quote", "create", "prepare", "ready", "fulfill", "cancel", "reconcile", "recover",
+            "customer_read", "customer_prepare", "customer_ready", "customer_fulfill", "customer_cancel", "customer_reconcile", "customer_recover")]
         constraints = [
             models.CheckConstraint(condition=models.Q(state__in=STATES), name="orders_state"),
-            models.CheckConstraint(condition=models.Q(channel="INTERNAL_OPERATOR"), name="orders_internal_channel"),
+            models.CheckConstraint(condition=models.Q(channel="INTERNAL_OPERATOR", guest_owner__isnull=True) | models.Q(channel="ISOLATED_STOREFRONT", guest_owner__isnull=False), name="orders_channel_owner"),
             models.CheckConstraint(condition=models.Q(method__in=["PICKUP", "DELIVERY"]), name="orders_method"),
             models.CheckConstraint(condition=models.Q(currency="ARS", total_ars__gte=0, total_ars__lte="999999999999.99"), name="orders_money"),
             models.CheckConstraint(condition=models.Q(version__gte=1, version__lte=MAX_INTEGER), name="orders_version"),
@@ -88,15 +93,19 @@ class PreparedAllocation(models.Model):
 
 class OrderOperation(models.Model):
     operation_id = models.UUIDField(primary_key=True, editable=False)
+    guest_owner = models.ForeignKey('identity.GuestIdentity', null=True, on_delete=models.PROTECT)
+    channel = models.CharField(max_length=24, default="INTERNAL_OPERATOR")
     actor_id = models.CharField(max_length=128)
     action = models.CharField(max_length=16)
+    outcome = models.CharField(max_length=12, default="COMMITTED")
     request_sha256 = models.CharField(max_length=64)
     request = models.JSONField()
     result = models.JSONField()
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        constraints = [models.CheckConstraint(condition=models.Q(action__in=["quote", "create", "prepare", "ready", "fulfill", "cancel", "reconcile"]), name="orders_operation_action")]
+        constraints = [models.CheckConstraint(condition=models.Q(channel="INTERNAL_OPERATOR", guest_owner__isnull=True, outcome="COMMITTED") | models.Q(channel="ISOLATED_STOREFRONT", guest_owner__isnull=False, outcome__in=["COMMITTED", "REJECTED"]), name="orders_operation_owner"),
+            models.CheckConstraint(condition=models.Q(action__in=["quote", "create", "prepare", "ready", "fulfill", "cancel", "reconcile"]), name="orders_operation_action")]
 
 
 class OrderEvent(models.Model):

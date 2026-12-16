@@ -144,3 +144,16 @@ Never infer production throughput, user counts, availability or SLA from this
 small fictional workload. Keep the existing lock hierarchy; investigate measured
 bottlenecks before any caching/parallelism change. Full backend/browser gates
 continue to verify financial idempotency and reconciliation.
+
+
+## WEB-01 candidate restore extension
+
+The existing isolated drill additionally reconciles explicit Catalog publication
+and its immutable revision/Audit, guest owner/session hash lifetime and relationships,
+customer-owned order snapshots and operation fingerprints, committed/rejected receipt
+counts and actual staff attribution. It reuses the existing disposable tmpfs
+PostgreSQL/source/restore ownership and cleanup; it does not touch a host business
+volume. No raw guest token is persisted in restore evidence. See
+[storefront contracts](storefront.md) for native-only activation and migration limits.
+Deployment preflights check storefront disabled markers, closed commerce rewrites
+and backend denial alongside the existing operator/security requirements.

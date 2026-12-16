@@ -385,3 +385,13 @@ class OrderAuditEntry(models.Model):
 
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(action__in=["orders.quoted", "orders.created", "orders.prepared", "orders.ready", "orders.fulfilled", "orders.cancelled", "orders.expired", "orders.invalidated", "orders.reconciled"]), name="audit_orders_action")]
+
+
+class CatalogStorefrontAuditEntry(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    revision_id = models.UUIDField(unique=True)
+    product_id = models.UUIDField()
+    actor_id = models.CharField(max_length=128)
+    version = models.PositiveBigIntegerField()
+    action = models.CharField(max_length=40, default="catalog.storefront_changed")
+    occurred_at = models.DateTimeField(auto_now_add=True)
