@@ -6,6 +6,8 @@ import { formatPriceARS, ReadGeneration } from '@/lib/operations-api';
 import { acknowledgeOrderRejection, parseOrderPending, readOrderPending, recoverOrder, subscribeOrderPending, writeOrder } from '@/lib/orders-coordinator';
 import { Allocation, Discovery, Evidence, getOrder, getOrderQuote, lookupOrderOperation, newerOrder, normalizeOrderPayload, Order, OrderAction, OrderHistory, orderDiscovery, OrderPage, orderPage, OrderQuote, orderStates, orderMessage, Payload, Receipt, sendOrder, stateLabel, validOrder, validOrderQuote } from '@/lib/orders-api';
 import { canonicalQuantity } from '@/lib/quantities';
+import { PaymentsPanel } from './payments-panel';
+import { parsePaymentPending, readPaymentPending, subscribePaymentPending } from '@/lib/payments-coordinator';
 
 type DraftLine={variant_id:string;quantity:string;unit:'EACH'|'G'|'KG';label:string;sku:string};
 const emptyPage:OrderPage={items:[],next_cursor:null};
@@ -47,6 +49,8 @@ export function OrdersWorkspace(){
  const session=useOperator();const actor=session.actor_id??'';const can=(name:string)=>session.capabilities.includes(`orders.${name}`);
  const raw=useSyncExternalStore(subscribeOrderPending,readOrderPending,()=>null);
  const pending=parseOrderPending(raw);const own=pending?.actorId===actor?pending:null;const blocked=raw!==null;
+ const financialPending=useSyncExternalStore(subscribePaymentPending,readPaymentPending,()=>null);
+ const paymentRecovery=parsePaymentPending(financialPending);
  const [busy,setBusy]=useState(false);const busyRef=useRef(false);const [error,setError]=useState('');const [status,setStatus]=useState('');
  const [search,setSearch]=useState('');const [state,setState]=useState('');const [page,setPage]=useState<OrderPage>(emptyPage);
  const [productSearch,setProductSearch]=useState('');const [products,setProducts]=useState<Discovery[]>([]);const [productAfter,setProductAfter]=useState<string|null>(null);
@@ -62,7 +66,7 @@ export function OrdersWorkspace(){
   setHistory(next.history);setHistoryBefore(next.history_before_version);
  }
  async function act(work:()=>Promise<void>,mutating=false){
-  if(busyRef.current||mutating&&blocked)return false;
+  if(busyRef.current||mutating&&(blocked||financialPending!==null))return false;
   busyRef.current=true;setBusy(true);setError('');setStatus('');if(mutating)orderReads.current.invalidate();
   try{await work();return true;}catch(failure){setError(orderMessage(failure));return false;}finally{busyRef.current=false;setBusy(false);}
  }
@@ -99,10 +103,13 @@ export function OrdersWorkspace(){
    setCart(lines=>[...lines.filter(l=>l.variant_id!==selected.variant_id),{variant_id:selected.variant_id,quantity:row.quantity as string,unit:row.unit as DraftLine['unit'],label:selected.variant_label,sku:selected.sku}]);editCart();setSelected(null);
   }catch(e){setError(orderMessage(e));}
  }
- const writable=!busy&&!blocked;const active=order?.reservation.effective_state==='ACTIVE'&&!terminal(order.state);
+ const writable=!busy&&!blocked&&financialPending===null;const active=order?.reservation.effective_state==='ACTIVE'&&!terminal(order.state);
  return <article className="orders-workspace">
   <header className="workspace-heading"><p className="eyebrow">Libro operativo · Pedidos</p><h1>Pedidos de demostración</h1><p>Cotizar → reservar → preparar → entrega ficticia. Sin pago, factura ni entrega comercial real.</p></header>
   {error&&<p role="alert">{error}</p>}{status&&<p role="status">{status}</p>}{busy&&<p role="status">Procesando solicitud; no se reenvían escrituras automáticamente.</p>}
+  {financialPending!==null&&(!order||paymentRecovery?.context!==order.id)&&<section className="orders-pending" aria-label="Recuperación de pago de otro pedido"><h2>Pago pendiente · no reenviar</h2>
+   {paymentRecovery?.actorId===actor?<><p>Conservamos la operación <code>{paymentRecovery.operationId}</code> del pedido <code>{paymentRecovery.context}</code>. Consultar no confirma su resultado.</p>{can('read')&&<button disabled={busy} onClick={()=>void selectOrder(paymentRecovery.context)}>Consultar pedido del pago pendiente</button>}</>:<p>Existe una operación financiera pendiente de otra cuenta o no interpretable. Volvé a la cuenta responsable o solicitá revisión autorizada; no se elimina ni se reenvía.</p>}
+  </section>}
   {blocked&&<section className="orders-pending" aria-label="Operación de pedido pendiente"><h2>{own?.rejection?'Rechazo registrado · requiere revisión':'Resultado pendiente · no reenviar'}</h2>
    {own?<><p>{own.rejection?'El servidor rechazó esta solicitud concreta. Revisá explícitamente el rechazo antes de editar.':'La operación pudo confirmarse. Una consulta ausente no demuestra que falló.'}</p><code>{own.operationId}</code>
     {can('recover')&&<button disabled={busy} onClick={()=>void act(async()=>{await recoverOrder(actor,lookupOrderOperation,value=>accept(value,true));})}>Consultar operación pendiente</button>}
@@ -140,6 +147,7 @@ export function OrdersWorkspace(){
    <p>Consultar o preparar no extiende la reserva. El servidor vuelve a validar antes de cada escritura.</p>
    {order.effective_state!==order.state&&<p role="alert">El estado efectivo es {stateLabel[order.effective_state]}. No se puede entregar. Conciliá explícitamente la vigencia.</p>}
    {can('read')&&<button className="button-quiet" disabled={busy} onClick={()=>void refreshOrder()}>Actualizar pedido</button>}
+   {session.capabilities.some(c=>c.startsWith('payments.'))&&<PaymentsPanel key={`${actor}:${order.id}`} order={order} disabled={busy||blocked} onBusy={value=>{busyRef.current=value;setBusy(value);if(value)orderReads.current.invalidate();}} onChanged={refreshOrder}/>}
    <section aria-label="Preparación del pedido"><h3>Preparación por asignación reservada</h3>{order.lines.map(line=><section key={line.id} className="orders-line"><h4>{line.commercial.product_name} · {line.commercial.variant_label}</h4><p className="orders-identifier">{line.commercial.sku}</p><p>Solicitado {line.quantity} {line.unit} · Preparado {base(line.prepared_base_quantity,line.accounting_unit)} {line.accounting_unit} · Importe original {formatPriceARS(line.amount_ars)}</p>
     {order.reservation.allocations.filter(a=>a.variant_id===line.variant_id).map(a=>can('prepare')&&!terminal(order.state)?<PreparationCard key={a.id} allocation={a} line={line} disabled={!writable||!active} onPrepare={payload=>transition('prepare',payload)}/>:<p key={a.id}>Lote {a.lot_code} · ubicación {a.location_code} · {base(a.base_quantity,line.accounting_unit)} {line.accounting_unit}</p>)}
    </section>)}</section>

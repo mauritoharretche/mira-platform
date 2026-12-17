@@ -91,7 +91,7 @@ class OperatorResponseMiddleware:
             response = self.get_response(request)
         elif operator and not settings.OPERATOR_HTTP_ENABLED:
             response = error_response("not_found", 404)
-        elif operator and request.path.startswith(PREFIX + "orders") and not _orders_destination_is_safe():
+        elif operator and request.path.startswith((PREFIX + "orders", PREFIX + "payments")) and not _orders_destination_is_safe():
             response = error_response("unavailable", 503)
         elif operator and not _operator_database_is_isolated():
             response = error_response("unavailable", 503)

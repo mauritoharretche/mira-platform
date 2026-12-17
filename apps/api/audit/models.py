@@ -384,7 +384,7 @@ class OrderAuditEntry(models.Model):
     occurred_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        constraints = [models.CheckConstraint(condition=models.Q(action__in=["orders.quoted", "orders.created", "orders.prepared", "orders.ready", "orders.fulfilled", "orders.cancelled", "orders.expired", "orders.invalidated", "orders.reconciled"]), name="audit_orders_action")]
+        constraints = [models.CheckConstraint(condition=models.Q(action__in=["orders.quoted", "orders.created", "orders.prepared", "orders.ready", "orders.fulfilled", "orders.cancelled", "orders.expired", "orders.invalidated", "orders.reconciled", "orders.funding_required", "orders.funding_updated"]), name="audit_orders_action")]
 
 
 class CatalogStorefrontAuditEntry(models.Model):
@@ -395,3 +395,14 @@ class CatalogStorefrontAuditEntry(models.Model):
     version = models.PositiveBigIntegerField()
     action = models.CharField(max_length=40, default="catalog.storefront_changed")
     occurred_at = models.DateTimeField(auto_now_add=True)
+
+
+class PaymentAuditEntry(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    event_id = models.UUIDField(unique=True)
+    intent_id = models.UUIDField()
+    actor_id = models.CharField(max_length=128)
+    action = models.CharField(max_length=32)
+    occurred_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(action__in=["intent.created", "attempt.created", "dispatch.claimed", "dispatch.unknown", "evidence.received", "evidence.applied", "refund.requested", "reconciliation.recorded"]), name="audit_payment_action")]

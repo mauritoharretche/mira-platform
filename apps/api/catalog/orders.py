@@ -10,7 +10,7 @@ from .models import Variant, VariantMeasurementSpec
 from .contracts import MeasurementUnit
 from .calculations import calculate_price
 
-_READERS = frozenset((Capability.ORDERS_QUOTE, Capability.ORDERS_CREATE, Capability.ORDERS_PREPARE,
+_READERS = frozenset((Capability.PAY_READ, Capability.PAY_MANAGE, Capability.PAY_SIMULATE, Capability.PAY_REFUND, Capability.PAY_RECONCILE, Capability.ORDERS_QUOTE, Capability.ORDERS_CREATE, Capability.ORDERS_PREPARE,
                      Capability.ORDERS_READY, Capability.ORDERS_FULFILL, Capability.ORDERS_RECONCILE,
                      Capability.WEB_QUOTE, Capability.WEB_CREATE, Capability.CUSTOMER_PREPARE,
                      Capability.CUSTOMER_READY, Capability.CUSTOMER_FULFILL, Capability.CUSTOMER_RECONCILE))

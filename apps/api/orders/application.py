@@ -268,6 +268,8 @@ def _transition(principal, actor, operation_id, action, payload, *, customer=Fal
         elif action is OrderAction.FULFILL:
             if order.state != 'READY':
                 raise OrderConflictError("Only READY orders can be fulfilled")
+            from .payments import require_coverage
+            require_coverage(order)
             _complete(order, reservation)
             trace = inventory_orders.finish_order_reservation(principal=principal, operation_id=uuid5(operation_id, 'orders.fulfill'), reservation_id=order.reservation_id, order_id=order.pk, consume=True, customer_owner=order.guest_owner_id)
             order.state = 'FULFILLED'; event = 'orders.fulfilled'

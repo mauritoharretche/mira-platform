@@ -125,3 +125,13 @@ class OrderEvent(models.Model):
             models.CheckConstraint(condition=models.Q(action__in=EVENTS), name="orders_event_action"),
             models.CheckConstraint(condition=models.Q(order__isnull=True, version=0, action="orders.quoted") | models.Q(order__isnull=False, version__gte=1, version__lte=MAX_INTEGER) & ~models.Q(action="orders.quoted"), name="orders_event_subject"),
         ]
+
+
+class OrderFunding(models.Model):
+    """Orders-owned payment requirement; absent means legacy fictional unpaid flow."""
+    order = models.OneToOneField(Order, on_delete=models.PROTECT, primary_key=True)
+    intent_id = models.UUIDField(unique=True)
+    state = models.CharField(max_length=16, default="PENDING")
+    secured_ars = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(state__in=["PENDING", "COVERED", "BLOCKED", "EXCEPTION"], secured_ars__gte=0, secured_ars__lte="999999999999.99"), name="orders_funding_shape")]

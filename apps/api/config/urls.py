@@ -1,3 +1,4 @@
+from payments.http import CommandsView as PaymentCommandsView, OrderPaymentView, OperationView as PaymentOperationView
 from storefront import http as shop_http
 from orders import http as orders_http
 from pos.peripheral_http import (DevicesView, DeviceConnectionView, CaptureView, ReceiptView, OutputView, ResolveOutputView, PeripheralOperationView, PosLookupView, LabelProfilesView, ScanView)
@@ -19,6 +20,9 @@ from procurement.http import (ConfirmOrderView, OrderView, OrdersView, ReceiptOp
 from inventory.count_http import CountsView, CountView, ObservationView, ReviewCountView, CompleteCountView, LossView, PhysicalOperationView
 
 urlpatterns = [
+    path("api/v1/operator/payments/commands", PaymentCommandsView.as_view(), name="operator-payment-command"),
+    path("api/v1/operator/payments/orders/<str:order_id>", OrderPaymentView.as_view(), name="operator-order-payment"),
+    path("api/v1/operator/payments/operations/<str:operation_id>", PaymentOperationView.as_view(), name="operator-payment-operation"),
     path("api/v1/storefront/csrf", shop_http.CsrfView.as_view()),
     path("api/v1/storefront/session", shop_http.SessionView.as_view()),
     path("api/v1/storefront/session/rotate", shop_http.RotateView.as_view()),

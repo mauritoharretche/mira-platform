@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     "procurement",
     "pos",
     "orders",
+    "payments",
 ]
 
 MIDDLEWARE = [

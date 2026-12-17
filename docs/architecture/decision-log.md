@@ -30,6 +30,7 @@
 | [ADR-034](adr/ADR-034-isolated-omnichannel-orders.md) | Isolated omnichannel orders | Accepted | 2026-12-03 |
 
 | [ADR-035](adr/ADR-035-isolated-natural-storefront.md) | Isolated Natural Editorial Storefront | Proposed | 2026-12-03 |
+| [ADR-036](adr/ADR-036-isolated-payments-and-reconciliation.md) | Isolated Payments, durable evidence and reconciliation | Proposed | 2026-12-16 |
 
 See `adr/ADR-TEMPLATE.md` for the required format.
 
