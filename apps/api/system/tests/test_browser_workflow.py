@@ -652,6 +652,7 @@ class OperatorBrowserTests(LiveServerTestCase):
                         if scenario=="hardware-journey":permissions=(*permissions,"pos.manage_peripheral","pos.capture_measurement","pos.resolve_peripheral","pos.open_drawer")
                     if scenario == "orders-journey":
                         permissions = tuple("orders." + name for name in ("discover", "read", "quote", "create", "prepare", "ready", "fulfill", "cancel", "reconcile", "recover"))
+                        permissions += tuple("payments." + name + "_payment" for name in ("read", "manage", "simulate", "refund", "reconcile", "recover"))
                     for permission in permissions:
                         app, code = permission.split(".")
                         user.user_permissions.add(Permission.objects.get(content_type__app_label=app, codename=code))
@@ -1201,7 +1202,7 @@ class OperatorBrowserTests(LiveServerTestCase):
         from orders.models import Order, OrderEvent, OrderOperation, OrderMeasurement
         from audit.models import OrderAuditEntry
         from decimal import Decimal
-        self.assertEqual((Order.objects.count(), OrderEvent.objects.count(), OrderOperation.objects.count(), OrderAuditEntry.objects.count()), (4, 22, 22, 22))
+        self.assertEqual((Order.objects.count(), OrderEvent.objects.count(), OrderOperation.objects.count(), OrderAuditEntry.objects.count()), (4, 28, 22, 28))
         self.assertEqual(OrderMeasurement.objects.count(), 2)
         self.assertEqual(StockReservation.objects.filter(source="ORDERS-01").count(), 4)
         for project in ("desktop", "mobile"):
@@ -1210,14 +1211,14 @@ class OperatorBrowserTests(LiveServerTestCase):
             self.assertEqual(rows.count(), 2)
             self.assertCountEqual(rows.values_list("method", flat=True), ["PICKUP", "DELIVERY"])
             for order in rows:
-                self.assertEqual((order.state, order.version), ("FULFILLED", 5 if order.method == "PICKUP" else 4))
+                self.assertEqual((order.state, order.version), ("FULFILLED", 8 if order.method == "PICKUP" else 4))
                 self.assertEqual(order.total_ars, sum(Decimal(line.snapshot["amount_ars"]) for line in order.lines.all()))
                 reservation = StockReservation.objects.get(pk=order.reservation_id)
                 self.assertEqual((reservation.state, reservation.source, reservation.actor_id, reservation.reference), ("CONSUMED", "ORDERS-01", actor, str(order.pk)))
                 for allocation in reservation.allocations.all():
                     movement = StockMovement.objects.get(pk=allocation.stock_movement_id)
                     self.assertEqual((movement.kind, InventoryMovementAuditEntry.objects.get(movement_id=movement.pk).actor_id), ("CONSUMPTION", actor))
-                self.assertEqual(order.events.count(), 5 if order.method == "PICKUP" else 4)
+                self.assertEqual(order.events.count(), 8 if order.method == "PICKUP" else 4)
             self.assertFalse(Sale.objects.filter(actor_id=actor).exists())
             self.assertFalse(FinancialOperation.objects.filter(actor_id=actor).exists())
             self.assertFalse(CashLedgerEntry.objects.filter(actor_id=actor).exists())
@@ -1225,13 +1226,44 @@ class OperatorBrowserTests(LiveServerTestCase):
             self.assertEqual(StockPosition.objects.get(variant__sku=f"ORDERS-{project}-MASS").on_hand, 754999)
         for event in OrderEvent.objects.all():
             audit = OrderAuditEntry.objects.get(event_id=event.pk)
-            operation = OrderOperation.objects.get(pk=event.operation_id)
-            self.assertEqual((audit.actor_id, audit.action, operation.actor_id), (event.actor_id, event.action, event.actor_id))
+            if event.action in {"orders.funding_required", "orders.funding_updated"}:
+                from uuid import uuid5
+                from payments.models import PaymentEvent
+                payment_event = next(row for row in PaymentEvent.objects.all() if uuid5(row.pk, "orders.funding") == event.operation_id)
+                self.assertEqual(str(payment_event.intent.order_id), str(event.order_id))
+                self.assertEqual((audit.actor_id, audit.action, payment_event.actor_id), (event.actor_id, event.action, event.actor_id))
+            else:
+                operation = OrderOperation.objects.get(pk=event.operation_id)
+                self.assertEqual((audit.actor_id, audit.action, operation.actor_id), (event.actor_id, event.action, event.actor_id))
         for position in StockPosition.objects.filter(variant_id__in=orders_ids):
             self.assertEqual(position.on_hand, sum(position.movements.values_list("delta", flat=True)))
             self.assertEqual(position.on_hand, sum(StockLotBalance.objects.filter(lot__variant_id=position.variant_id).values_list("quantity", flat=True)))
             self.assertEqual(position.movements.filter(kind="CONSUMPTION").count(), 1)
-        print("ORDERS_BROWSER_PERSISTENCE_PASS: 4 fictional unsettled orders; 4 original reservations consumed once; 22 operations/events/Audit, 2 explicit mass verifications; lost create and cross-tab recovery without financial records", flush=True)
+        print("ORDERS_BROWSER_PERSISTENCE_PASS: 4 fictional orders; 4 original reservations consumed once; 22 original operations and 28 events/Audit including 6 Payments funding events; 2 explicit mass verifications; zero POS financial effects", flush=True)
+        from payments.models import PaymentIntent, PaymentCommand, PaymentOperation, PaymentEvent, InboxEvidence, SimulatorResource, Reconciliation
+        from orders.models import OrderFunding
+        from audit.models import PaymentAuditEntry
+        self.assertEqual((PaymentIntent.objects.count(), PaymentCommand.objects.count(), PaymentOperation.objects.count(), PaymentEvent.objects.count(), PaymentAuditEntry.objects.count()), (2, 4, 18, 28, 28))
+        self.assertEqual((InboxEvidence.objects.filter(applied=True).count(), SimulatorResource.objects.count(), Reconciliation.objects.count()), (6, 4, 2))
+        self.assertEqual(OrderFunding.objects.count(), 2)
+        for project in ("desktop", "mobile"):
+            actor = str(accounts[f"fictional-{project}-orders-journey"])
+            intent = PaymentIntent.objects.get(actor_id=actor)
+            self.assertEqual((intent.currency, intent.amount_ars), ("ARS", Decimal("200.00")))
+            self.assertEqual((intent.commands.get(kind="CHARGE").state, intent.commands.get(kind="REFUND").state), ("CAPTURED", "REFUNDED"))
+            self.assertEqual(intent.commands.get(kind="REFUND").amount_ars, Decimal("20.00"))
+            funding = OrderFunding.objects.get(intent_id=intent.pk)
+            self.assertEqual((funding.state, funding.secured_ars, str(funding.order_id)), ("BLOCKED", Decimal("180.00"), str(intent.order_id)))
+            for command in intent.commands.all():
+                remote = SimulatorResource.objects.get(pk=command.pk)
+                self.assertEqual((remote.kind, remote.amount_ars, remote.currency, remote.mode, remote.account, remote.state), (command.kind, command.amount_ars, "ARS", "SIMULATOR", "FICTIONAL_PILOT", command.state))
+            for event in intent.events.all():
+                audit = PaymentAuditEntry.objects.get(event_id=event.pk)
+                self.assertEqual((audit.actor_id, audit.intent_id, audit.action), (actor, intent.pk, event.action))
+            reconciliation = intent.reconciliations.get()
+            self.assertTrue(reconciliation.snapshot["matched"])
+            self.assertEqual((reconciliation.snapshot["settlement"], reconciliation.snapshot["fees"]), ("NOT_OBSERVED", "NOT_OBSERVED"))
+        print("PAYMENTS_BROWSER_PERSISTENCE_PASS: 2 intents, 4 economic commands/resources, 18 accepted operations, 6 applied inbox entries, 28 events/Audit, 2 reconciliations; uncertain capture/refund recovered without resend or POS effects", flush=True)
 
         # Only after every original domain/Audit assertion passed: additional,
         # separately bounded storefront workload under the same native DB owner.

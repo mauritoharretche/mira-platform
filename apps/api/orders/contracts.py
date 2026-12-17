@@ -36,4 +36,4 @@ class OrderNotFoundError(LookupError):
 STATES = ("RESERVED", "PREPARING", "READY", "FULFILLED", "CANCELLED", "EXPIRED", "INVALIDATED")
 TERMINAL = frozenset(("FULFILLED", "CANCELLED", "EXPIRED", "INVALIDATED"))
 EVENTS = tuple("orders." + value for value in (
-    "quoted", "created", "prepared", "ready", "fulfilled", "cancelled", "expired", "invalidated", "reconciled"))
+    "quoted", "created", "prepared", "ready", "fulfilled", "cancelled", "expired", "invalidated", "reconciled", "funding_required", "funding_updated"))

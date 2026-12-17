@@ -3,6 +3,12 @@ from django.contrib.auth import get_user_model
 from .contracts import AccessDenied, ActorContext, AuthenticationRequired, Capability
 
 _REQUIRED_PERMISSIONS = {
+    Capability.PAY_READ: ("payments.read_payment",),
+    Capability.PAY_MANAGE: ("payments.manage_payment",),
+    Capability.PAY_SIMULATE: ("payments.simulate_payment",),
+    Capability.PAY_REFUND: ("payments.refund_payment",),
+    Capability.PAY_RECONCILE: ("payments.reconcile_payment",),
+    Capability.PAY_RECOVER: ("payments.recover_payment",),
     **{getattr(Capability, "CUSTOMER_" + name.upper()): ("orders.customer_" + name,) for name in ("read", "prepare", "ready", "fulfill", "cancel", "reconcile", "recover")},
     **{getattr(Capability, "STOREFRONT_" + name.upper()): ("catalog.storefront_" + name,) for name in ("edit", "publish", "preview")},
     Capability.ORDERS_DISCOVER: ("orders.discover",),

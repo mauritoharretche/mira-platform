@@ -1,5 +1,6 @@
 import { OperatorError, request, Session, clearOperatorState } from './operations-api';
 import { Json, OrderAction, Payload, Receipt, Rejection, OrderRejected, normalizeOrderPayload, orderActions, uuid, validReceipt } from './orders-api';
+import { paymentsPendingKey } from './payments-api';
 
 export const ordersPendingKey='mira-orders01-pending-v1';
 export const ordersLock='mira-orders01-writer-v1';
@@ -23,7 +24,7 @@ export async function writeOrder(actorId:string,action:OrderAction,payload:unkno
  if(!/^[1-9][0-9]{0,18}$/.test(actorId)||typeof context!=="string"||context.length>100)throw new OperatorError("orders_coordination_unavailable");
  const normalized=normalizeOrderPayload(action,payload);
  return locked(async()=>{
-  await freshActor(actorId);if(readOrderPending())throw new OperatorError('orders_pending');
+  await freshActor(actorId);if(readOrderPending()||localStorage.getItem(paymentsPendingKey))throw new OperatorError('orders_pending');
   const p:OrderPending={version:1,actorId,operationId:crypto.randomUUID(),action,payload:normalized,context};
   store(p); // Failure to persist prevents transmission, never a transient-only UUID.
   stillCurrent(p);

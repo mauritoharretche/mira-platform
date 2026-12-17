@@ -381,7 +381,7 @@ def record_order_event(*, actor: ActorContext, event_id: UUID, subject_id: UUID,
         raise TransactionManagementError("Orders Audit requires caller transaction")
     if not isinstance(actor, ActorContext) or not actor.actor_id or len(actor.actor_id) > 128 or any(not isinstance(v, UUID) for v in (event_id, subject_id)):
         raise ValueError("Trusted Orders attribution required")
-    if action not in {"orders.quoted", "orders.created", "orders.prepared", "orders.ready", "orders.fulfilled", "orders.cancelled", "orders.expired", "orders.invalidated", "orders.reconciled"}:
+    if action not in {"orders.quoted", "orders.created", "orders.prepared", "orders.ready", "orders.fulfilled", "orders.cancelled", "orders.expired", "orders.invalidated", "orders.reconciled", "orders.funding_required", "orders.funding_updated"}:
         raise ValueError("Unknown Orders Audit action")
     return OrderAuditEntry.objects.create(actor_id=actor.actor_id, event_id=event_id, subject_id=subject_id, action=action).pk
 
@@ -393,3 +393,13 @@ def record_storefront_revision(*, actor, revision_id, product_id, version):
     if any(not isinstance(value, UUID) for value in (revision_id, product_id)) or type(version) is not int or not 1 <= version <= 2**63-1:
         raise ValueError("Typed storefront attribution required")
     return CatalogStorefrontAuditEntry.objects.create(revision_id=revision_id, product_id=product_id, actor_id=actor.actor_id, version=version).pk
+
+
+def record_payment_event(*, actor, event_id, intent_id, action):
+    from .models import PaymentAuditEntry
+    allowed = {"intent.created", "attempt.created", "dispatch.claimed", "dispatch.unknown", "evidence.received", "evidence.applied", "refund.requested", "reconciliation.recorded"}
+    if not transaction.get_connection("default").in_atomic_block:
+        raise TransactionManagementError("Payment Audit requires caller transaction")
+    if not isinstance(actor, ActorContext) or not actor.actor_id or len(actor.actor_id)>128 or any(not isinstance(v,UUID) for v in (event_id,intent_id)) or action not in allowed:
+        raise ValueError("Trusted typed payment attribution required")
+    return PaymentAuditEntry.objects.create(actor_id=actor.actor_id,event_id=event_id,intent_id=intent_id,action=action).pk

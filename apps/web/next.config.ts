@@ -4,6 +4,7 @@ import type { NextConfig } from "next";
 const storefrontEndpoints = ['csrf', 'session', 'session/rotate', 'session/logout', 'catalog', 'categories',
   'products/:slug', 'estimate', 'quotes', 'quotes/:quoteId', 'orders', 'orders/:orderId', 'operations/:operationId'];
 const endpoints = [
+  "payments/commands", "payments/orders/:orderId", "payments/operations/:operationId",
   "catalog/products/:productId/storefront", "customer-orders", "customer-orders/:orderId",
   "customer-orders/operations/:operationId", "customer-orders/:orderId/prepare", "customer-orders/:orderId/ready",
   "customer-orders/:orderId/fulfill", "customer-orders/:orderId/cancel", "customer-orders/:orderId/reconcile",

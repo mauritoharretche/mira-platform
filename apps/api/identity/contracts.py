@@ -3,6 +3,12 @@ from enum import Enum
 
 
 class Capability(Enum):
+    PAY_READ = "payments.read_payment"
+    PAY_MANAGE = "payments.manage_payment"
+    PAY_SIMULATE = "payments.simulate_payment"
+    PAY_REFUND = "payments.refund_payment"
+    PAY_RECONCILE = "payments.reconcile_payment"
+    PAY_RECOVER = "payments.recover_payment"
     WEB_QUOTE = "storefront.quote"
     WEB_CREATE = "storefront.create"
     WEB_READ = "storefront.read"
