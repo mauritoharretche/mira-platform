@@ -1,3 +1,4 @@
+import { validFunding, type WebFunding } from '../features/storefront/payment-contract';
 import { OperatorError, request, validMeasurementTimestamp, validPositiveInteger } from './operations-api';
 import { canonicalQuantity, convertMass, quantityBase } from './quantities';
 
@@ -64,7 +65,7 @@ export type Preparation = {allocation_id:string;base_quantity:string;measurement
 export type OrderLine = QuoteLine & {id:string;prepared_base_quantity:string;preparation:Preparation[]};
 export type Allocation = {id:string;variant_id:string;base_quantity:string;lot_id:string;lot_code:string;location_id:string;location_code:string;movement_id:string|null};
 export type OrderHistory = {id:string;operation_id:string;version:string;actor_id:string;action:string;created_at:string;details:Record<string,Json>};
-export type Order = {id:string;quote_id:string;actor_id:string;channel:'INTERNAL_OPERATOR'|'ISOLATED_STOREFRONT';method:'PICKUP'|'DELIVERY';state:OrderState;effective_state:OrderState;version:string;currency:'ARS';total_ars:string;designation:'FICTIONAL_UNSETTLED';created_at:string;updated_at:string;reservation:{id:string;state:string;effective_state:string;expires_at:string;allocations:Allocation[]};lines:OrderLine[];history:OrderHistory[];history_before_version:string|null;notice:string};
+export type Order = {web_payment?:WebFunding;id:string;quote_id:string;actor_id:string;channel:'INTERNAL_OPERATOR'|'ISOLATED_STOREFRONT';method:'PICKUP'|'DELIVERY';state:OrderState;effective_state:OrderState;version:string;currency:'ARS';total_ars:string;designation:'FICTIONAL_UNSETTLED'|'FICTIONAL_WEB_SIMULATOR';created_at:string;updated_at:string;reservation:{id:string;state:string;effective_state:string;expires_at:string;allocations:Allocation[]};lines:OrderLine[];history:OrderHistory[];history_before_version:string|null;notice:string};
 export type OrderPage = {items:Pick<Order,'id'|'state'|'version'|'method'|'total_ars'|'currency'|'created_at'|'designation'>[];next_cursor:string|null};
 export type Receipt = {operation_id:string;actor_id:string;action:OrderAction;request_sha256:string;request:Payload;result:OrderQuote|Order};
 export type Rejection = Omit<Receipt,'result'> & {status:'REJECTED'};
@@ -85,7 +86,7 @@ export function validOrderQuote(v:unknown):v is OrderQuote {return record(v)&&uu
 function validEvidence(v:unknown):v is Evidence {return record(v)&&uuid(v.id)&&v.unit==='G'&&v.provenance==='FICTIONAL_MANUAL'&&v.verified===true&&v.stable===true&&validMeasurementTimestamp(v.observed_at)&&typeof v.net==='string'&&quantityBase(v.net,'G')!==null&&quantityBase(v.net,'G')!>0n&&typeof v.resolution==='string'&&quantityBase(v.resolution,'G')!==null&&quantityBase(v.resolution,'G')!>0n;}
 export function validOrder(v:unknown, channel:'INTERNAL_OPERATOR'|'ISOLATED_STOREFRONT'='INTERNAL_OPERATOR'):v is Order {
  const owner=(value:unknown)=>actor(value)||channel==='ISOLATED_STOREFRONT'&&typeof value==='string'&&value.startsWith('guest:')&&uuid(value.slice(6));
- if(!record(v)||!uuid(v.id)||!uuid(v.quote_id)||!owner(v.actor_id)||v.channel!==channel||!['PICKUP','DELIVERY'].includes(String(v.method))||!orderStates.includes(v.state as OrderState)||!orderStates.includes(v.effective_state as OrderState)||!integer(v.version)||v.currency!=='ARS'||v.designation!=='FICTIONAL_UNSETTLED'||!validMeasurementTimestamp(v.created_at)||!validMeasurementTimestamp(v.updated_at)||!validLines(v.lines,v.total_ars)||typeof v.notice!=='string')return false;
+ if(!record(v)||(v.web_payment!==undefined&&(channel!=='ISOLATED_STOREFRONT'||!validFunding(v.web_payment)))||!uuid(v.id)||!uuid(v.quote_id)||!owner(v.actor_id)||v.channel!==channel||!['PICKUP','DELIVERY'].includes(String(v.method))||!orderStates.includes(v.state as OrderState)||!orderStates.includes(v.effective_state as OrderState)||!integer(v.version)||v.currency!=='ARS'||v.designation!==(v.web_payment===undefined?'FICTIONAL_UNSETTLED':'FICTIONAL_WEB_SIMULATOR')||!validMeasurementTimestamp(v.created_at)||!validMeasurementTimestamp(v.updated_at)||!validLines(v.lines,v.total_ars)||typeof v.notice!=='string')return false;
  const r=v.reservation;
  if(!record(r)||!uuid(r.id)||!['ACTIVE','RELEASED','EXPIRED','CONSUMED'].includes(String(r.state))||!['ACTIVE','RELEASED','EXPIRED','CONSUMED','INVALIDATED'].includes(String(r.effective_state))||!validMeasurementTimestamp(r.expires_at)||!Array.isArray(r.allocations)||r.allocations.length<1||r.allocations.length>200)return false;
  const allocations=r.allocations;

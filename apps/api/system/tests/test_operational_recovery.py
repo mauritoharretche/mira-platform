@@ -48,9 +48,14 @@ def snapshot():
         cursor.execute("SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND NOT convalidated")
         if cursor.fetchone() != (0,):
             raise AssertionError("Unvalidated restored constraints")
+        cursor.execute("SELECT c.relname, t.tgname, pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal ORDER BY c.relname,t.tgname")
+        triggers = json.dumps(cursor.fetchall(), separators=(",", ":"))
+        cursor.execute("SELECT p.proname, pg_get_functiondef(p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prokind='f' ORDER BY p.proname,pg_get_function_identity_arguments(p.oid)")
+        functions = json.dumps(cursor.fetchall(), separators=(",", ":"))
     connection.check_constraints()
     return {"database": "test_mira", "tables": tables, "migrations_sha256": hashlib.sha256(migrations.encode()).hexdigest(),
-            "columns_sha256": hashlib.sha256(columns.encode()).hexdigest(), "foreign_keys": "checked"}
+            "columns_sha256": hashlib.sha256(columns.encode()).hexdigest(), "triggers_sha256": hashlib.sha256(triggers.encode()).hexdigest(),
+            "functions_sha256": hashlib.sha256(functions.encode()).hexdigest(), "foreign_keys": "checked"}
 
 
 def private_json(name, value):
@@ -79,7 +84,7 @@ def reconcile_orders(test):
         test.assertEqual((reservation.source, reservation.reference), ("ORDERS-01", str(order.pk)))
         test.assertEqual(reservation.state, "ACTIVE" if order.state == "RESERVED" else "CONSUMED")
     test.assertEqual(OrderEvent.objects.count(), OrderAuditEntry.objects.count())
-    test.assertEqual(OrderOperation.objects.filter(channel="INTERNAL_OPERATOR").count(), OrderEvent.objects.filter(quote__channel="INTERNAL_OPERATOR").count())
+    test.assertEqual(OrderOperation.objects.filter(channel="INTERNAL_OPERATOR").count(), OrderEvent.objects.filter(quote__channel="INTERNAL_OPERATOR", operation_id__in=OrderOperation.objects.filter(channel="INTERNAL_OPERATOR").values("pk")).count())
     for operation in OrderOperation.objects.filter(channel="INTERNAL_OPERATOR"):
         recovered = application.lookup_operation(principal=principal, operation_id=operation.pk)
         test.assertEqual((recovered["result"], recovered["request_sha256"]), (operation.result, operation.request_sha256))
@@ -101,6 +106,14 @@ def build_storefront_recovery(test):
     quoted = quote(principal, variants[1], '100.000', 'G')
     fulfilled = create(principal, quoted)['result']
     test.assertEqual(create(principal, quoted)['outcome'], 'REJECTED')
+    from payments.storefront import pay
+    from payments import simulator
+    from unittest.mock import patch
+    original = simulator.submit
+    def interrupted(**kwargs): return original(**{**kwargs, 'scenario': 'INTERRUPTED'})
+    with patch.object(simulator, 'submit', side_effect=interrupted):
+        pay(principal=principal, order_id=UUID(reserved['id']), operation_id=uuid4(), expected_version=reserved['version'])
+    pay(principal=principal, order_id=UUID(fulfilled['id']), operation_id=uuid4(), expected_version=fulfilled['version'])
     detail = customer.read_order(principal=staff, order_id=UUID(fulfilled['id']))
     for allocation in detail['reservation']['allocations']:
         line = next(row for row in detail['lines'] if row['variant_id'] == allocation['variant_id'])
@@ -141,7 +154,38 @@ def reconcile_storefront(test):
         test.assertEqual((audit.actor_id, audit.version, audit.product_id), (revision.actor_id, revision.version, revision.publication_id))
     orders = Order.objects.filter(channel=customer.CHANNEL)
     test.assertCountEqual(orders.values_list('state', flat=True), ['RESERVED', 'FULFILLED'])
+    from payments.models import PaymentIntent, PaymentEvent, SimulatorResource, InboxEvidence
+    from orders.models import OrderFunding
+    from audit.models import PaymentAuditEntry
+    test.assertEqual(PaymentIntent.objects.filter(order_id__in=orders.values('pk')).count(),
+                     orders.count())
     for order in orders:
+        if order.state == 'FULFILLED':
+            intent = PaymentIntent.objects.get(order_id=order.pk, actor_id=order.actor_id)
+            charge = intent.commands.get(kind='CHARGE')
+            test.assertEqual((charge.state, charge.amount_ars), ('CAPTURED', order.total_ars))
+            test.assertTrue(OrderFunding.objects.filter(order=order, intent_id=intent.pk,
+                state='COVERED', secured_ars=order.total_ars).exists())
+            test.assertTrue(SimulatorResource.objects.filter(pk=charge.pk, kind='CHARGE',
+                amount_ars=order.total_ars, state='CAPTURED').exists())
+            test.assertEqual(InboxEvidence.objects.filter(command=charge, applied=True).count(), 1)
+            events = PaymentEvent.objects.filter(intent=intent)
+            test.assertEqual(events.count(), 5)
+            for event in events:
+                test.assertTrue(PaymentAuditEntry.objects.filter(event_id=event.pk,
+                    intent_id=intent.pk, actor_id=order.actor_id, action=event.action).exists())
+        else:
+            intent = PaymentIntent.objects.get(order_id=order.pk, actor_id=order.actor_id)
+            charge = intent.commands.get(kind='CHARGE')
+            test.assertEqual(charge.state, 'UNKNOWN')
+            test.assertEqual(OrderFunding.objects.get(order=order).state, 'PENDING')
+            test.assertEqual(InboxEvidence.objects.filter(command=charge).count(), 0)
+            # Querying the fictional external store is evidence, not an automatic
+            # financial projection update, and never causes another charge.
+            from payments import simulator
+            test.assertEqual(simulator.read(charge.pk)['state'], 'CAPTURED')
+            test.assertEqual(PaymentEvent.objects.filter(intent=intent).count(), 4)
+            test.assertEqual(PaymentEvent.objects.filter(intent=intent).count(), PaymentAuditEntry.objects.filter(intent_id=intent.pk).count())
         test.assertEqual(order.guest_owner_id, guest_session.owner_id)
         test.assertEqual(order.actor_id, 'guest:' + str(guest_session.owner_id))
         restored = customer.read_order(principal=staff, order_id=order.pk)
@@ -191,6 +235,21 @@ class SourceRecoveryTests(FinancialFixture, TransactionTestCase):
         fulfilled = transition(order_actor, prepare(order_actor, fulfilled), "ready")
         transition(order_actor, fulfilled, "fulfill")
         self.assertEqual(reserved["state"], "RESERVED")
+        # Preserve PAY-01 internal capture with a pending refund across restore.
+        from django.contrib.auth.models import Permission
+        from payments.tests.fixtures import command as payment_command, intent, attempt
+        from payments.models import PaymentCommand
+        order_actor.user_permissions.add(*Permission.objects.filter(content_type__app_label='payments'))
+        # Reauthenticate so permission caches cannot conceal or invent a grant.
+        from django.contrib.auth import authenticate
+        from orders.tests.fixtures import PASSWORD
+        order_actor = authenticate(username='fictional-recovery-orders', password=PASSWORD)
+        internal = intent(order_actor, reserved)
+        charge = attempt(order_actor, internal)
+        payment_command(order_actor, 'dispatch', {'command_id': charge})
+        refund = payment_command(order_actor, 'refund', {'intent_id': internal, 'amount_ars': '25.00', 'scenario': 'PENDING', 'reason': 'Fictional restore pending refund'})['result']['command_id']
+        payment_command(order_actor, 'dispatch', {'command_id': refund})
+        self.assertEqual(PaymentCommand.objects.get(pk=refund).state, 'PENDING')
         build_storefront_recovery(self)
         reconcile_orders(self)
         reconcile_storefront(self)
@@ -222,6 +281,21 @@ class RestoredRecoveryTests(TransactionTestCase):
         self.reconcile_financial()
         reconcile_orders(self)
         reconcile_storefront(self)
+        from payments.models import PaymentCommand, PaymentEvent
+        from audit.models import PaymentAuditEntry
+        from orders.models import Order
+        from orders.payments import require_coverage
+        from orders.contracts import OrderConflictError
+        from django.db import transaction
+        internal = Order.objects.get(channel='INTERNAL_OPERATOR', state='RESERVED')
+        from payments.models import PaymentIntent
+        intent = PaymentIntent.objects.get(order_id=internal.pk)
+        self.assertEqual(intent.commands.get(kind='REFUND').state, 'PENDING')
+        self.assertEqual(intent.commands.get(kind='CHARGE').state, 'CAPTURED')
+        self.assertEqual(PaymentEvent.objects.count(), PaymentAuditEntry.objects.count())
+        from inventory.locking import lock_inventory
+        with transaction.atomic(), self.assertRaises(OrderConflictError):
+            lock_inventory(); require_coverage(internal)
         from pos.models import FinancialOperation, SaleSettlement, SaleReturn
         self.assertEqual(SaleSettlement.objects.count(), 1)
         self.assertEqual(SaleReturn.objects.count(), 1)

@@ -257,3 +257,25 @@ class CustomerOrdersView(OperatorAPIView):
         if isinstance(error, (OrderValidationError, ValueError, TypeError)): return error_response('validation_error', 400)
         if isinstance(error, OrderConflictError): return error_response('conflict', 409)
         return super().handle_exception(error)
+
+
+class GuestPaymentView(GuestAPIView):
+    """Payment selection, amount and result never come from the guest."""
+    def post(self, request, order_id):
+        from payments.contracts import PaymentConflictError, PaymentNotFoundError
+        from payments.storefront import pay
+        principal = _principal(request)
+        require_capability(principal=principal, capability=Capability.WEB_PAY)
+        _query(request)
+        operation_id, data = _envelope(request)
+        if (not isinstance(data, dict) or set(data) != {'action', 'expected_version'}
+                or data['action'] not in ('pay', 'recover')):
+            raise OrderValidationError('Exact web payment payload required')
+        try:
+            return Response(pay(principal=principal, order_id=uuid(order_id),
+                operation_id=operation_id, expected_version=data['expected_version'],
+                recover=data['action'] == 'recover'))
+        except PaymentConflictError:
+            return error_response('conflict', 409)
+        except PaymentNotFoundError:
+            return error_response('not_found', 404)

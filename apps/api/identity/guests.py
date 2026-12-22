@@ -12,7 +12,7 @@ from .contracts import ActorContext, AccessDenied, AuthenticationRequired, Capab
 from .guest_safety import isolated_storefront
 from .models import GuestIdentity, GuestSession, GuestAttemptWindow
 
-GUEST_CAPABILITIES = frozenset((Capability.WEB_QUOTE, Capability.WEB_CREATE, Capability.WEB_READ, Capability.WEB_RECOVER))
+GUEST_CAPABILITIES = frozenset((Capability.WEB_PAY, Capability.WEB_QUOTE, Capability.WEB_CREATE, Capability.WEB_READ, Capability.WEB_RECOVER))
 GUEST_SECONDS = 3600
 
 
@@ -110,7 +110,7 @@ def invalidate_guest(*, principal):
 @isolated_storefront
 def reserve_guest_attempt(*, principal, action):
     owner = guest_owner(principal=principal)
-    if action not in {"quote", "create"}:
+    if action not in {"quote", "create", "payment"}:
         raise AccessDenied("Unsupported guest write")
     _window(action + ":" + str(owner.pk), 20 if action == "quote" else 10)
 

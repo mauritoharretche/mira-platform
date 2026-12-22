@@ -169,10 +169,12 @@ def _accept(principal, operation_id, action, request):
 
 
 @inventory_transaction
-def _unknown(principal, command_id):
-    actor = require_capability(principal=principal, capability=Capability.PAY_SIMULATE)
+def _unknown(principal, command_id, *, authority=Capability.PAY_SIMULATE):
+    if authority not in {Capability.PAY_SIMULATE, Capability.WEB_PAY}:
+        raise PaymentValidationError('Invalid evidence authority')
+    actor = require_capability(principal=principal, capability=authority)
     command = _command(actor, command_id)
-    _subject(principal, command.intent, Capability.PAY_SIMULATE)
+    _subject(principal, command.intent, authority)
     command = PaymentCommand.objects.select_for_update().get(pk=command.pk)
     if command.state in {"DISPATCHING", "UNKNOWN"}:
         if command.state != "UNKNOWN":
@@ -199,11 +201,13 @@ def _publish(actor, command, observation, event_id, hint):
 
 
 @inventory_transaction
-def _apply(principal, event_id):
-    actor = require_capability(principal=principal, capability=Capability.PAY_SIMULATE)
+def _apply(principal, event_id, *, authority=Capability.PAY_SIMULATE):
+    if authority not in {Capability.PAY_SIMULATE, Capability.WEB_PAY}:
+        raise PaymentValidationError('Invalid evidence authority')
+    actor = require_capability(principal=principal, capability=authority)
     inbox = InboxEvidence.objects.select_related("command__intent").get(pk=event_id)
     intent = _owned(actor, inbox.command.intent_id)
-    subject = _subject(principal, intent, Capability.PAY_SIMULATE)
+    subject = _subject(principal, intent, authority)
     intent = PaymentIntent.objects.select_for_update().get(pk=intent.pk)
     command = PaymentCommand.objects.select_for_update().get(pk=inbox.command_id)
     inbox = InboxEvidence.objects.select_for_update().get(pk=event_id)
@@ -228,7 +232,7 @@ def _apply(principal, event_id):
         command.state = observation["state"]; command.revision = revision
         command.save(update_fields=["state", "revision"])
     event = _event(actor, intent, "evidence.applied", command, {"inbox_id": str(inbox.pk), "stale": stale})
-    _funding(principal, intent, subject, actor, event.pk, Capability.PAY_SIMULATE)
+    _funding(principal, intent, subject, actor, event.pk, authority)
     inbox.applied = True; inbox.save(update_fields=["applied"])
 
 

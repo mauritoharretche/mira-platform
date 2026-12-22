@@ -171,7 +171,7 @@ class CapabilityAuthorizationTests(TestCase):
 
         for capability in Capability:
             with self.subTest(capability=capability):
-                if capability in {Capability.WEB_QUOTE, Capability.WEB_CREATE, Capability.WEB_READ, Capability.WEB_RECOVER}:
+                if capability in {Capability.WEB_PAY, Capability.WEB_QUOTE, Capability.WEB_CREATE, Capability.WEB_READ, Capability.WEB_RECOVER}:
                     with self.assertRaises(AccessDenied):
                         require_capability(principal=principal, capability=capability)
                 else:

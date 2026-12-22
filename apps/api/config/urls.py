@@ -35,6 +35,7 @@ urlpatterns = [
     path("api/v1/storefront/quotes/<str:quote_id>", shop_http.QuoteView.as_view()),
     path("api/v1/storefront/orders", shop_http.OrdersView.as_view()),
     path("api/v1/storefront/orders/<str:order_id>", shop_http.OrderView.as_view()),
+    path("api/v1/storefront/orders/<str:order_id>/payment", shop_http.GuestPaymentView.as_view()),
     path("api/v1/storefront/operations/<str:operation_id>", shop_http.OperationView.as_view()),
     path("api/v1/operator/catalog/products/<str:product_id>/storefront", shop_http.PublicationView.as_view()),
     path("api/v1/operator/customer-orders", shop_http.CustomerOrdersView.as_view()),

@@ -92,18 +92,26 @@ def _snapshot(principal, order, capability, *, before_version=None):
         lines.append({**line.snapshot, 'id': str(line.pk), 'prepared_base_quantity': str(sum(p.quantity for p in prepared)),
             'preparation': [{'allocation_id': str(p.allocation_id), 'base_quantity': str(p.quantity),
                 'measurement': p.measurement.snapshot if p.measurement else None} for p in prepared]})
+    from .payments import web_status
     effective = order.state
     if effective not in TERMINAL and reservation['effective_state'] != 'ACTIVE':
         effective = 'EXPIRED' if reservation['effective_state'] == 'EXPIRED' else 'INVALIDATED'
-    return {'id': str(order.pk), 'quote_id': str(order.quote_id), 'actor_id': order.actor_id,
+    # Reuse the immutable creation fact already loaded with bounded history.
+    # Older/paginated histories fall back to the unique version-one lookup.
+    creation = next((event for event in history if event.version == 1 and event.action == 'orders.created'), None)
+    payment = web_status(order, creation=creation)
+    if payment.get('web_payment') == 'COVERED' and effective in {'EXPIRED', 'INVALIDATED'}:
+        payment['web_payment'] = 'EXCEPTION'
+    return {**payment, 'id': str(order.pk), 'quote_id': str(order.quote_id), 'actor_id': order.actor_id,
         'channel': order.channel, 'method': order.method, 'state': order.state, 'effective_state': effective,
         'version': str(order.version), 'currency': order.currency, 'total_ars': format(order.total_ars, '.2f'),
-        'designation': 'FICTIONAL_UNSETTLED', 'created_at': order.created_at.isoformat(), 'updated_at': order.updated_at.isoformat(),
+        'designation': 'FICTIONAL_WEB_SIMULATOR' if payment else 'FICTIONAL_UNSETTLED', 'created_at': order.created_at.isoformat(), 'updated_at': order.updated_at.isoformat(),
         'reservation': reservation, 'lines': lines,
         'history': [{'id': str(e.pk), 'operation_id': str(e.operation_id), 'version': str(e.version),
             'actor_id': e.actor_id, 'action': e.action, 'details': e.details, 'created_at': e.created_at.isoformat()} for e in history[:50]],
         'history_before_version': str(history[49].version) if len(history) > 50 else None,
-        'notice': 'Pedido ficticio sin pago ni comprobante fiscal. No autoriza entrega comercial real.'}
+        'notice': ('Simulación sin dinero real ni comprobante fiscal. La entrega requiere el pago simulado completo.'
+                   if payment else 'Pedido ficticio sin pago ni comprobante fiscal. No autoriza entrega comercial real.')}
 
 
 def _commercial_current(principal, order, capability):
@@ -196,6 +204,8 @@ def _create(principal, actor, operation_id, payload, *, customer_owner=None):
         lines.append(ReservationLine(UUID(row['variant_id']), int(row['base_quantity']), InventoryUnit(row['accounting_unit'])))
     if quote.expires_at <= timezone.now():
         raise OrderConflictError("Quote expired while acquiring locks")
+    if customer_owner is not None and Decimal(quote.snapshot["total_ars"]) <= 0:
+        raise OrderConflictError("A positive simulated payment is required")
     identifier = uuid4(); expires = timezone.now() + timedelta(seconds=RESERVATION_SECONDS)
     reservation = inventory_orders.reserve_order(principal=principal, operation_id=uuid5(operation_id, 'orders.reserve'),
         order_id=identifier, expires_at=expires, lines=tuple(lines), customer_owner=customer_owner)
@@ -207,7 +217,11 @@ def _create(principal, actor, operation_id, payload, *, customer_owner=None):
         OrderLine.objects.create(order=order, ordinal=index, variant_id=UUID(row['variant_id']), base_quantity=int(row['base_quantity']),
             unit=row['accounting_unit'], amount_ars=Decimal(row['amount_ars']), snapshot=row)
     quote.state = 'CONSUMED'; quote.save(update_fields=['state'])
-    _event(actor, operation_id, quote, 'orders.created', order=order, details={'method': order.method, 'reservation_id': str(order.reservation_id)})
+    details = {'method': order.method, 'reservation_id': str(order.reservation_id)}
+    if customer_owner is not None:
+        from .web_policy import WEB_POLICY
+        details['payment_policy'] = WEB_POLICY
+    _event(actor, operation_id, quote, 'orders.created', order=order, details=details)
     return _snapshot(principal, order, capability)
 
 
@@ -269,11 +283,11 @@ def _transition(principal, actor, operation_id, action, payload, *, customer=Fal
             if order.state != 'READY':
                 raise OrderConflictError("Only READY orders can be fulfilled")
             from .payments import require_coverage
-            require_coverage(order)
+            web_paid = require_coverage(order)
             _complete(order, reservation)
             trace = inventory_orders.finish_order_reservation(principal=principal, operation_id=uuid5(operation_id, 'orders.fulfill'), reservation_id=order.reservation_id, order_id=order.pk, consume=True, customer_owner=order.guest_owner_id)
             order.state = 'FULFILLED'; event = 'orders.fulfilled'
-            details = {'method': order.method, 'designation': 'FICTIONAL_UNSETTLED', 'movements': [a['movement_id'] for a in trace['allocations']]}
+            details = {'method': order.method, 'designation': 'FICTIONAL_WEB_SIMULATOR' if web_paid else 'FICTIONAL_UNSETTLED', 'movements': [a['movement_id'] for a in trace['allocations']]}
         elif action is OrderAction.CANCEL:
             inventory_orders.finish_order_reservation(principal=principal, operation_id=uuid5(operation_id, 'orders.cancel'), reservation_id=order.reservation_id, order_id=order.pk, consume=False, customer_owner=order.guest_owner_id)
             order.state = 'CANCELLED'; event = 'orders.cancelled'; details = {'reason': payload['reason']}

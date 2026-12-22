@@ -11,7 +11,7 @@ from .locking import inventory_transaction, lock_inventory
 from .pos_safety import require_test_sale_context, isolated_sale as isolated_inventory
 from .reservations import _availability, _create_reservation, _eligible, _find, _transition_reservation
 
-_READERS = frozenset((Capability.PAY_READ, Capability.PAY_MANAGE, Capability.PAY_SIMULATE, Capability.PAY_REFUND, Capability.PAY_RECONCILE, Capability.ORDERS_READ, Capability.ORDERS_PREPARE, Capability.ORDERS_READY,
+_READERS = frozenset((Capability.WEB_PAY, Capability.PAY_READ, Capability.PAY_MANAGE, Capability.PAY_SIMULATE, Capability.PAY_REFUND, Capability.PAY_RECONCILE, Capability.ORDERS_READ, Capability.ORDERS_PREPARE, Capability.ORDERS_READY,
     Capability.ORDERS_FULFILL, Capability.ORDERS_CANCEL, Capability.ORDERS_RECONCILE, Capability.ORDERS_CREATE, Capability.WEB_READ, Capability.WEB_CREATE,
     Capability.CUSTOMER_READ, Capability.CUSTOMER_PREPARE, Capability.CUSTOMER_READY, Capability.CUSTOMER_FULFILL,
     Capability.CUSTOMER_CANCEL, Capability.CUSTOMER_RECONCILE))
@@ -51,7 +51,7 @@ def _owned(actor, reservation_id, order_id, *, customer_owner=None, capability=N
         if not isinstance(customer_owner, UUID) or capability not in _CUSTOMER:
             raise AccessDenied("Explicit customer reservation authority required")
         expected_actor, source = "guest:" + str(customer_owner), "ORDERS-WEB"
-        if capability in {Capability.WEB_CREATE, Capability.WEB_READ} and actor.actor_id != expected_actor:
+        if capability in {Capability.WEB_CREATE, Capability.WEB_READ, Capability.WEB_PAY} and actor.actor_id != expected_actor:
             raise AccessDenied("Guest reservation owner mismatch")
     elif capability in _CUSTOMER:
         raise AccessDenied("Customer reservation context required")

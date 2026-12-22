@@ -61,7 +61,8 @@ class CatalogModuleBoundaryTests(SimpleTestCase):
             "procurement": {"catalog", "inventory", "identity", "audit", "system"},
             "system": set(),
             "orders": {"identity", "catalog", "inventory", "audit", "system"},
-            "storefront": {"identity", "catalog", "inventory", "orders", "system"},
+            "payments": {"identity", "inventory", "orders", "audit", "system"},
+            "storefront": {"identity", "catalog", "inventory", "orders", "system", "payments"},
             "pos": {"identity", "catalog", "inventory", "audit", "system"},
         }
         violations = []
@@ -99,7 +100,9 @@ class CatalogModuleBoundaryTests(SimpleTestCase):
                         transport_adapter = (source.name == "http.py"
                             or owner == "inventory" and source.name in {"lot_http.py", "reservation_http.py", "count_http.py"}
                             or owner == "pos" and source.name == "peripheral_http.py")
-                        if dependency == "system" and owner in {"identity", "catalog", "inventory", "procurement", "pos", "orders", "storefront"} and not transport_adapter:
+                        if dependency == "payments" and owner == "storefront" and not transport_adapter:
+                            violations.append(f"{relative}:{node.lineno}: payment import outside adapter")
+                        if dependency == "system" and owner in {"identity", "catalog", "inventory", "procurement", "pos", "orders", "storefront", "payments"} and not transport_adapter:
                             violations.append(f"{relative}:{node.lineno}: transport import outside adapter")
                         if imports_model or wrong_direction:
                             violations.append(f"{relative}:{node.lineno}: {imported}")

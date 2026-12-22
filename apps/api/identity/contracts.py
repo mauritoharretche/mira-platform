@@ -9,6 +9,7 @@ class Capability(Enum):
     PAY_REFUND = "payments.refund_payment"
     PAY_RECONCILE = "payments.reconcile_payment"
     PAY_RECOVER = "payments.recover_payment"
+    WEB_PAY = "storefront.simulated_payment"
     WEB_QUOTE = "storefront.quote"
     WEB_CREATE = "storefront.create"
     WEB_READ = "storefront.read"

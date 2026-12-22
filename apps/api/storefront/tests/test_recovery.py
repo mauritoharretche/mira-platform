@@ -1,6 +1,6 @@
 from uuid import UUID
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TransactionTestCase
 from system.tests.test_operational_recovery import build_storefront_recovery, reconcile_storefront
 from orders.models import Order, OrderQuote, OrderOperation
 from identity.models import GuestSession
@@ -8,7 +8,7 @@ from .fixtures import guest
 from identity.guests import guest_owner
 
 
-class StorefrontRecoveryContractTests(TestCase):
+class StorefrontRecoveryContractTests(TransactionTestCase):
     def test_restore_dataset_has_original_owner_snapshots_rejected_tombstone_and_actual_staff_audit(self):
         build_storefront_recovery(self)
         reconcile_storefront(self)
