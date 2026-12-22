@@ -4,10 +4,24 @@ import path from 'node:path';
 
 function privateBytes(name:string,value:Buffer|string){const fd=openSync(path.join(process.env.MIRA_E2E_ARTIFACT_DIR!,name),constants.O_CREAT|constants.O_EXCL|constants.O_WRONLY,0o600);try{writeFileSync(fd,value);}finally{closeSync(fd);}}
 const passed:string[]=[];
-test.afterEach(async({},info)=>{if(info.status==='passed')passed.push(info.title);});
+const stages:{name:string;elapsed_ms:number;complete:boolean}[]=[];
+async function stage(name:string,work:()=>Promise<void>){const value={name,elapsed_ms:0,complete:false};stages.push(value);const started=performance.now();try{await test.step(name,work);value.complete=true;}finally{value.elapsed_ms=performance.now()-started;}}
+test.beforeEach(()=>{stages.length=0;});
+test.afterEach(async({page},info)=>{
+ privateBytes(`web-${info.project.name}-${info.title}-stages.json`,JSON.stringify({case:info.title,stages}));
+ if(info.status==='passed')passed.push(info.title);
+ else if(!page.isClosed()&&new URL(page.url()).pathname.startsWith('/tienda')&&await page.locator('input[type=password]').count()===0){
+  const structure=await page.locator('main').evaluateAll(nodes=>nodes.flatMap(root=>[...root.querySelectorAll('h1,h2,button,a,[role=alert]')].map(e=>({tag:e.tagName,role:e.getAttribute('role'),text:e.textContent?.slice(0,120),visible:e.getBoundingClientRect().height>0,disabled:e.matches(':disabled')}))));
+  privateBytes(`web-${info.project.name}-${info.title}-failure-structure.json`,JSON.stringify({privacy:'Only bounded fictional storefront labels and structural state; no input values or network bodies',structure}));
+  privateBytes(`web-${info.project.name}-${info.title}-failure.png`,await page.screenshot({fullPage:true}));
+ }
+});
 test.afterAll(async({browser},info)=>{
- privateBytes(`web-${info.project.name}-runtime.json`,JSON.stringify({browserVersion:browser.version(),engine:info.project.use.browserName??'chromium',channel:info.project.use.channel??'bundled',node:process.version,platform:process.platform,architecture:process.arch,viewport:info.project.use.viewport,workers:info.config.workers,retries:info.project.retries}));
- if(passed.length===2)privateBytes(`web-${info.project.name}-results.json`,JSON.stringify({project:info.project.name,cases:passed,workers:info.config.workers,retries:info.project.retries}));
+ const batch=process.env.MIRA_E2E_STOREFRONT_CASE;
+ if(batch&&!['storefront-purchase','storefront-recovery'].includes(batch))throw new Error('Unexpected native storefront case');
+ const suffix=batch?'-'+batch:'';
+ privateBytes(`web-${info.project.name}${suffix}-runtime.json`,JSON.stringify({browserVersion:browser.version(),engine:info.project.use.browserName??'chromium',channel:info.project.use.channel??'bundled',node:process.version,platform:process.platform,architecture:process.arch,viewport:info.project.use.viewport,workers:info.config.workers,retries:info.project.retries}));
+ if(passed.length===(batch?1:2))privateBytes(`web-${info.project.name}${suffix}-results.json`,JSON.stringify({project:info.project.name,cases:passed,workers:info.config.workers,retries:info.project.retries}));
 });
 async function contextFor(browser:Browser,info:TestInfo){return browser.newContext({baseURL:process.env.MIRA_E2E_BASE_URL,viewport:info.project.use.viewport,isMobile:info.project.use.isMobile,hasTouch:info.project.use.hasTouch});}
 async function observations(page:Page){
@@ -101,15 +115,59 @@ async function confirmedId(page:Page){const region=page.getByRole('region',{name
 async function loginStaff(browser:Browser,info:TestInfo,scenario:string){
  const context=await contextFor(browser,info);const page=await context.newPage();await page.goto('/login');await page.getByLabel('Usuario',{exact:true}).fill(`fictional-${info.project.name}-storefront-${scenario}`);await page.getByLabel('Contraseña',{exact:true}).fill(process.env.MIRA_E2E_PASSWORD!);await page.getByRole('button',{name:'Iniciar sesión',exact:true}).click();await expect(page).toHaveURL(/\/operations\/catalog$/);await page.getByRole('link',{name:'Tienda ficticia',exact:true}).click();await expect(page.getByRole('heading',{name:'Pedidos de clientes ficticios',exact:true})).toBeVisible();expect((await page.request.get('/api/v1/operator/pos/sales')).status()).toBe(403);return {context,page};
 }
-async function fulfill(page:Page,id:string,mass=false,info?:TestInfo){
+async function payFromOrder(page: Page, loseResponse: boolean, info?: TestInfo, opened=false) {
+  if (!opened) await page.getByRole('link',{name:'Ver mi pedido registrado',exact:true}).click();
+  await page.getByRole('button',{name:'Consultar estado de mi pedido',exact:true}).click();
+  const pay = page.getByRole('button',{name:'Simular pago del total',exact:true});
+  await expect(pay).toBeEnabled();
+  await pay.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(pay).toBeFocused();
+  if(info) await capture(page,info,'payment-required-'+(loseResponse?'mass':'each'),[320,390,1280]);
+  if (loseResponse) {
+    let posts = 0;
+    await interceptedWrite(page, '**/api/v1/storefront/orders/*/payment', 'lost',
+      () => posts++, () => pay.click(), 'payment');
+    await expect(page.getByText(/No se pudo verificar el pago/)).toBeVisible();
+    if(info) await capture(page,info,'payment-uncertain',[320,390,1280]);
+    await page.reload();
+    await page.getByRole('button',{name:'Consultar estado de mi pedido',exact:true}).click();
+    const recover = page.getByRole('button',{name:'Consultar pago pendiente',exact:true});
+    await recover.click();
+    await expect(recover).toHaveCount(0);
+    expect(posts).toBe(1);
+  } else {
+    await pay.click();
+  }
+  await expect(page.getByText('Pago simulado confirmado',{exact:true})).toBeVisible();
+  await expect(pay).toHaveCount(0);
+  if(info) await capture(page,info,'payment-covered-'+(loseResponse?'mass':'each'),[320,390,1280]);
+}
+
+async function fulfill(page:Page,id:string,mass=false,info?:TestInfo, beforeDelivery?:()=>Promise<void>, mixed=false){
  await page.getByLabel('Identidad del pedido de cliente',{exact:true}).fill(id);await page.getByRole('button',{name:'Abrir pedido de cliente',exact:true}).click();
  const detail=page.getByRole('region',{name:'Detalle de pedido de cliente',exact:true});await expect(detail.getByRole('heading',{name:'Reservado',exact:true})).toBeVisible();
- const form=detail.getByRole('form',{name:/^Preparar /});
+ const forms=detail.getByRole('form',{name:/^Preparar /});
+ const form=mixed?forms.filter({has:page.getByLabel(/^Masa ficticia verificada G /)}):forms;
  if(info)privateBytes(`web-${info.project.name}-staff-${mass?'mass':'each'}.png`,await page.screenshot({fullPage:true}));
  if(mass){await form.getByLabel(/^Masa ficticia verificada G /).fill('125.001');await form.getByRole('checkbox',{name:/^Verifiqué esta lectura ficticia/}).check();await form.getByRole('button',{name:/^Capturar lectura ficticia/}).click();}
- await form.getByRole('button',{name:/^Registrar preparación /}).click();await expect(detail.getByRole('heading',{name:'En preparación',exact:true})).toBeVisible();
+ await form.getByRole('button',{name:/^Registrar preparación /}).click();
+ if(mixed){const each=forms.filter({hasNot:page.getByLabel(/^Masa ficticia verificada G /)});await expect(each.getByRole('button',{name:/^Registrar preparación /})).toBeEnabled();await each.getByRole('button',{name:/^Registrar preparación /}).click();}
+ await expect(detail.getByRole('heading',{name:'En preparación',exact:true})).toBeVisible();
  await detail.getByRole('button',{name:'Marcar pedido de cliente listo',exact:true}).click();await expect(detail.getByRole('heading',{name:'Listo',exact:true})).toBeVisible();
- await detail.getByRole('button',{name:'Registrar entrega ficticia de cliente sin cobro',exact:true}).click();await expect(detail.getByRole('heading',{name:'Entrega ficticia registrada',exact:true})).toBeVisible();
+ if(beforeDelivery){
+  const deliver=detail.getByRole('button',{name:'Registrar entrega con pago simulado',exact:true});
+  await expect(deliver).toBeDisabled();
+  const current=await page.request.get('/api/v1/operator/customer-orders/'+id);expect(current.status()).toBe(200);
+  const csrf=await page.request.get('/api/v1/operator/auth/csrf');
+  const rejected=await page.request.post('/api/v1/operator/customer-orders/'+id+'/fulfill',{headers:{'X-CSRFToken':(await csrf.json()).csrf_token},data:{operation_id:crypto.randomUUID(),payload:{order_id:id,expected_version:(await current.json()).version}}});
+  expect(rejected.status()).toBe(200);expect((await rejected.json()).outcome).toBe('REJECTED');
+  await beforeDelivery();
+  await detail.getByRole('button',{name:'Actualizar pedido de cliente',exact:true}).click();
+  await expect(deliver).toBeEnabled();
+ }
+ await detail.getByRole('button',{name:'Registrar entrega con pago simulado',exact:true}).click();await expect(detail.getByRole('heading',{name:'Entrega ficticia registrada',exact:true})).toBeVisible();
 }
 
 async function navigationPerformance(page:Page,info:TestInfo,slug:string){
@@ -136,7 +194,7 @@ async function navigationPerformance(page:Page,info:TestInfo,slug:string){
   inp:'NOT VERIFIED: navigation samples do not establish INP; available event timings are reported separately',samples}));
 }
 
-async function interceptedWrite(page:Page,pattern:string,mode:'lost'|'malformed',count:()=>void,submit:()=>Promise<unknown>){
+async function interceptedWrite(page:Page,pattern:string,mode:'lost'|'malformed',count:()=>void,submit:()=>Promise<unknown>,pending:'order'|'payment'='order'){
  let resolve!:()=>void,reject!:(error:unknown)=>void;
  const completion=new Promise<void>((yes,no)=>{resolve=yes;reject=no;});
  await page.route(pattern,async route=>{
@@ -153,7 +211,8 @@ async function interceptedWrite(page:Page,pattern:string,mode:'lost'|'malformed'
  finally{await page.unroute(pattern);}
  // A durable pending record exists before transmission; it is not evidence that
  // a retained route has finished. Wait for actual handler completion above.
- await expect(page.getByRole('complementary',{name:'Operación pendiente',exact:true})).toBeVisible();
+ if(pending==='order')await expect(page.getByRole('complementary',{name:'Operación pendiente',exact:true})).toBeVisible();
+ else await expect(page.getByRole('region',{name:'Pago de prueba',exact:true}).getByText('Hay una operación pendiente de verificar. Consultarla no genera otro cobro.',{exact:true})).toBeVisible();
 }
 
 test('storefront-purchase',async({page,browser},info)=>{
@@ -171,14 +230,21 @@ test('storefront-purchase',async({page,browser},info)=>{
   await addSelected(page,'2','EACH',info);await quoteAndReview(page);
   await capture(page,info,'quote-each',[320,390,1280]);
   await page.getByRole('button',{name:'Confirmar pedido ficticio y reservar',exact:true}).click();const each=await confirmedId(page);
-  await fulfill(staff.page,each,false,info);
-  await page.getByRole('link',{name:'Ver mi pedido registrado',exact:true}).click();await page.getByRole('button',{name:'Consultar estado de mi pedido',exact:true}).click();await expect(page.getByRole('heading',{name:'Entrega ficticia registrada',exact:true})).toBeVisible();
+  await fulfill(staff.page,each,false,info,()=>payFromOrder(page,false,info));
+  await page.getByRole('button',{name:'Consultar estado de mi pedido',exact:true}).click();await expect(page.getByRole('heading',{name:'Entrega ficticia registrada',exact:true})).toBeVisible();
   await capture(page,info,'fulfilled-each',[320,390,1280]);
   const bulkProduct=await openProduct(page,project,'compra','MASS',info);privateBytes(`web-${project}-mass-control-structure.json`,JSON.stringify(await page.locator('main select').evaluateAll(elements=>elements.map(e=>{const s=e as HTMLSelectElement;return {tag:s.tagName,unit:s.value,labels:[...s.labels??[]].map(l=>l.textContent?.slice(0,100)),options:[...s.options].map(o=>o.value)};}))));const units=page.getByLabel('Unidad de la cantidad solicitada',{exact:true});await expect(units).toHaveCount(1);await units.selectOption('KG');if(project==='desktop'){await page.bringToFront();expect(await page.evaluate(()=>document.hasFocus())).toBe(true);await units.focus();await page.keyboard.press('g');await expect(units).toHaveValue('G');await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:'Reducir cantidad',exact:true})).toBeFocused();await page.keyboard.press('Shift+Tab');await expect(units).toBeFocused();await page.keyboard.press('k');await expect(units).toHaveValue('KG');}await addSelected(page,'0.125001','KG',info);const bulk=await quoteAndReview(page);await expect(bulk).toContainText('ARS 12,50');
   await capture(page,info,'quote-mass',[320,390,1280]);
-  await page.getByRole('button',{name:'Confirmar pedido ficticio y reservar',exact:true}).click();const mass=await confirmedId(page);await fulfill(staff.page,mass,true,info);
-  await page.getByRole('link',{name:'Ver mi pedido registrado',exact:true}).click();await page.getByRole('button',{name:'Consultar estado de mi pedido',exact:true}).click();await expect(page.getByRole('heading',{name:'Entrega ficticia registrada',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Confirmar pedido ficticio y reservar',exact:true}).click();const mass=await confirmedId(page);await payFromOrder(page,true,info);await fulfill(staff.page,mass,true,info);
+  await page.getByRole('button',{name:'Consultar estado de mi pedido',exact:true}).click();await expect(page.getByRole('heading',{name:'Entrega ficticia registrada',exact:true})).toBeVisible();
   await capture(page,info,'fulfilled-mass',[320,390,1280]);
+  // Existing purchase journey also proves one mixed EACH/MASS payment and physical exit.
+  await openProduct(page,project,'compra','EACH');await addSelected(page,'1','EACH');
+  await openProduct(page,project,'compra','MASS');await addSelected(page,'125.001','G');
+  const mixedQuote=await quoteAndReview(page);await expect(mixedQuote).toContainText('ARS 112,50');
+  await page.getByRole('button',{name:'Confirmar pedido ficticio y reservar',exact:true}).click();
+  const mixed=await confirmedId(page);await payFromOrder(page,false);
+  await fulfill(staff.page,mixed,true,undefined,undefined,true);
   await navigationPerformance(page,info,bulkProduct.slug);
  }finally{await staff.context.close();}
 });
@@ -187,11 +253,15 @@ test('storefront-recovery',async({page,browser,context},info)=>{
  test.setTimeout(60000);
  const project=info.project.name;const staff=await loginStaff(browser,info,'recuperacion');let posts=0,quotePosts=0;
  try{
-  const product=await openProduct(page,project,'recuperacion','EACH');await addSelected(page,'1','EACH');
+  let product!:{variants:{id:string;price_revision_id:string}[]};
+  await stage('lost quote and explicit recovery',async()=>{
+  product=await openProduct(page,project,'recuperacion','EACH');await addSelected(page,'1','EACH');
   await interceptedWrite(page,'**/api/v1/storefront/quotes','lost',()=>quotePosts++,()=>page.getByRole('button',{name:'Solicitar cotización del servidor',exact:true}).click());
   await page.reload();await page.getByRole('button',{name:'Consultar operación pendiente',exact:true}).click();
   await expect(page.getByRole('region',{name:'Cotización del servidor',exact:true})).toBeVisible();expect(quotePosts).toBe(1);
   await page.getByRole('checkbox',{name:'Revisé esta cotización, sus cantidades y el carácter ficticio de la entrega',exact:true}).check();
+  });
+  await stage('changed price and rejected order',async()=>{
   const price=await staff.page.request.get(`/api/v1/operator/catalog/variants/${product.variants[0].id}/price`);expect(price.status()).toBe(200);const body=await price.json();
   const csrf=await staff.page.request.get('/api/v1/operator/auth/csrf');
   const changed=await staff.page.request.post(`/api/v1/operator/catalog/variants/${product.variants[0].id}/price`,{headers:{'X-CSRFToken':(await csrf.json()).csrf_token},data:{amount:'101.00',currency:'ARS',expected_revision_id:body.price.revision_id,price_basis:'PER_VARIANT'}});expect(changed.status()).toBe(200);
@@ -199,11 +269,15 @@ test('storefront-recovery',async({page,browser,context},info)=>{
   await page.getByRole('button',{name:'Volver a consultar el carrito',exact:true}).click();await expect(page.getByRole('button',{name:'Revisé este precio y esta cantidad',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Solicitar cotización del servidor',exact:true})).toBeDisabled();
   await capture(page,info,'price-conflict',[320,390,1280]);
   await page.getByRole('button',{name:'Revisé este precio y esta cantidad',exact:true}).click();
+  });
+  await stage('malformed quote and explicit recovery',async()=>{
   await interceptedWrite(page,'**/api/v1/storefront/quotes','malformed',()=>quotePosts++,()=>page.getByRole('button',{name:'Solicitar cotización del servidor',exact:true}).click());
   await expect(page.getByRole('region',{name:'Cotización del servidor',exact:true})).toHaveCount(0);
   await page.reload();await page.getByRole('button',{name:'Consultar operación pendiente',exact:true}).click();
   await expect(page.getByRole('region',{name:'Cotización del servidor',exact:true})).toBeVisible();expect(quotePosts).toBe(2);
   await page.getByRole('checkbox',{name:'Revisé esta cotización, sus cantidades y el carácter ficticio de la entrega',exact:true}).check();
+  });
+  await stage('lost create, second tab and cross-owner denial',async()=>{
   await interceptedWrite(page,'**/api/v1/storefront/orders','lost',()=>posts++,()=>page.getByRole('button',{name:'Confirmar pedido ficticio y reservar',exact:true}).click());
   await expect(page.getByRole('button',{name:'Solicitar cotización del servidor',exact:true})).toBeDisabled();
   await page.reload();await expect(page.getByRole('button',{name:'Consultar operación pendiente',exact:true})).toBeEnabled();
@@ -212,5 +286,40 @@ test('storefront-recovery',async({page,browser,context},info)=>{
   await page.getByRole('button',{name:'Consultar operación pendiente',exact:true}).click();const order=await confirmedId(page);expect(posts).toBe(1);
   const independent=await contextFor(browser,info);try{const stranger=await independent.newPage();await stranger.goto('/tienda/checkout');await stranger.getByRole('button',{name:'Empezar sesión ficticia',exact:true}).click();await expect(stranger.getByText(/^Sesión ficticia vigente hasta /)).toBeVisible();const denied=await stranger.request.get('/api/v1/storefront/orders/'+order);expect(denied.status()).toBe(404);expect(denied.headers()['cache-control']).toBe('no-store');}finally{await independent.close();}
   await page.getByRole('link',{name:'Ver mi pedido registrado',exact:true}).click();await page.getByRole('button',{name:'Consultar estado de mi pedido',exact:true}).click();await expect(page.getByRole('heading',{name:'Reservado',exact:true})).toBeVisible();expect(posts).toBe(1);
+  });
+  await stage('cancelled charge acknowledgement and query recovery',async()=>{
+
+  // A delayed/lost acknowledgement after the real charge cannot revive a cancelled order.
+  await openProduct(page,project,'recuperacion','EACH');await addSelected(page,'1','EACH');await quoteAndReview(page);
+
+  await page.getByRole('button',{name:'Confirmar pedido ficticio y reservar',exact:true}).click();const cancelled=await confirmedId(page);
+
+  const link=page.getByRole('link',{name:'Ver mi pedido registrado',exact:true});await expect(link).toBeVisible();await link.click({timeout:8000});
+  const load=page.getByRole('button',{name:'Consultar estado de mi pedido',exact:true});await expect(load).toBeVisible();await load.click({timeout:8000});
+  let charged=0;let completed!:()=>void,reject!:(e:unknown)=>void;const finished=new Promise<void>((yes,no)=>{completed=yes;reject=no;});
+  const pattern='**/api/v1/storefront/orders/*/payment';
+  await page.route(pattern,async route=>{
+   if(route.request().method()!=='POST'){await route.continue();return;}
+   try{
+    charged++;const response=await route.fetch({maxRetries:0,maxRedirects:0});expect(response.status()).toBe(200);
+
+    await staff.page.getByLabel('Identidad del pedido de cliente',{exact:true}).fill(cancelled);await staff.page.getByRole('button',{name:'Abrir pedido de cliente',exact:true}).click();
+
+    await staff.page.getByLabel('Motivo de cancelación del cliente',{exact:true}).fill('Fictional cancellation before acknowledgement');await staff.page.getByRole('button',{name:'Cancelar pedido de cliente',exact:true}).click();
+    await expect(staff.page.getByRole('region',{name:'Detalle de pedido de cliente',exact:true}).getByRole('heading',{name:'Cancelado',exact:true})).toBeVisible();
+
+    await route.abort('failed');completed();
+   }catch(error){reject(error);}
+  });
+  try{await Promise.all([finished,page.getByRole('button',{name:'Simular pago del total',exact:true}).click()]);}finally{await page.unroute(pattern);}
+  await expect(page.getByRole('button',{name:'Consultar pago pendiente',exact:true})).toBeEnabled();
+  await page.reload();await page.getByRole('button',{name:'Consultar estado de mi pedido',exact:true}).click();
+  const pendingPayment=page.getByRole('button',{name:'Consultar pago pendiente',exact:true});
+  await pendingPayment.click();await expect(pendingPayment).toHaveCount(0);
+  await expect(page.getByText('Pago simulado en revisión. No habilita la entrega',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Simular pago del total',exact:true})).toHaveCount(0);expect(charged).toBe(1);
+  await capture(page,info,'payment-cancelled-review',[320,390,1280]);
+
+  });
  }finally{await staff.context.close();}
 });

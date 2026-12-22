@@ -38,6 +38,7 @@ def public_quote(value):
 def public_order(value):
     return {key: value[key] for key in ('id', 'quote_id', 'method', 'state', 'effective_state', 'version',
         'currency', 'total_ars', 'designation', 'created_at', 'updated_at', 'notice')} | {
+        **({'web_payment': value['web_payment']} if 'web_payment' in value else {}),
         'reservation_expires_at': value['reservation']['expires_at'],
         'lines': [{key: row[key] for key in ('id', 'variant_id', 'quantity', 'unit', 'amount_ars', 'storefront')}
                   for row in value['lines']],

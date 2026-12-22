@@ -93,3 +93,20 @@ ADR-035 remains Proposed. All new commercial surfaces require the native isolate
 development, operational, staging and production remain blocked even with a flag.
 Deployment builds have no executable commerce proxy. No deployment, real commerce,
 non-test migration or production-readiness claim is authorized.
+
+## PAY-01 / PAY-02 (isolated financial simulator)
+
+[Payments](docs/engineering/operator-payments.md) owns durable intents, charge and
+refund identities, evidence, reconciliation and financial Audit. PAY-02 adds an
+explicit guest action and query-only recovery for the guest's own new web order.
+Server-calculated exact ARS coverage is required before delivery, even when no
+payment attempt exists. Reservation, preparation and READY do not imply payment.
+Historical web orders and internal Orders/POS retain their original policies.
+Inventory alone consumes the original allocation at fulfillment; simulating a
+payment creates neither a POS settlement nor physical stock movement.
+
+See [PAY-02](docs/engineering/pay-02.md) and Proposed ADR-037. ADR-035/036 remain
+Proposed. No real provider, money, payment credentials, background service,
+automatic financial retry or non-test activation is included. Native `test_mira`
+is the only execution destination. Manual accessibility gaps remain explicit;
+local testing does not establish regulatory compliance or production readiness.

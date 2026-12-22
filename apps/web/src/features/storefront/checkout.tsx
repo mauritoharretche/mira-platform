@@ -1,4 +1,6 @@
 'use client';
+import { GuestPayment } from './guest-payment';
+import { acceptsOrderRead } from './payment-contract';
 import Link from 'next/link';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DraftLine, parseCart, readCart, saveCart, subscribeCart } from './cart';
@@ -46,7 +48,7 @@ export function StorefrontCart({checkout=false}:{checkout?:boolean}){
  return <div className="shop-cart" aria-busy={busy}><header className="shop-page-heading"><p className="shop-eyebrow">{checkout?'Un último repaso':'Tu despensa, en edición'}</p><h1>{checkout?'Revisá antes de confirmar':'Mi carrito'}</h1><p>El carrito no reserva stock. El precio, la publicación y la disponibilidad vuelven a validarse en el servidor.</p></header>
   {error&&<ErrorState>{error}</ErrorState>}<p role="status" className="shop-feedback">{status}</p>
   {blocked&&<RecoveryNotice>{pending?<><p>Acción pendiente: {pending.action==='quote'?'cotización':'confirmación de pedido'} · <code>{pending.operationId}</code></p>{session?.owner_id===pending.ownerId?<button disabled={busy} onClick={()=>void act(recoverPending)}>Consultar operación pendiente</button>:<p>La sesión responsable no está disponible. No se elimina esta identidad ni se permite otro envío. Retomá la sesión original o solicitá revisión autorizada.</p>}</>:<p>El registro no se puede interpretar. No lo borres para reenviar: requiere revisión autorizada.</p>}</RecoveryNotice>}
-  {confirmed&&<section className="shop-summary" aria-label="Pedido confirmado"><h2>Pedido ficticio confirmado</h2><p>{states[confirmed.state]} · <PriceDisplay amount={confirmed.total_ars}/></p><Link className="shop-button" href={'/tienda/pedidos/'+confirmed.id}>Ver mi pedido registrado</Link></section>}
+  {confirmed&&<section className="shop-summary" aria-label="Pedido confirmado"><h2>Pedido ficticio confirmado</h2>{confirmed.web_payment&&<p>Abrí tu pedido para simular el pago completo antes de la entrega.</p>}<p>{states[confirmed.state]} · <PriceDisplay amount={confirmed.total_ars}/></p><Link className="shop-button" href={'/tienda/pedidos/'+confirmed.id}>Ver mi pedido registrado</Link></section>}
   {lines===null?<section><ErrorState>El carrito guardado no es válido o el almacenamiento está bloqueado. No se enviarán sus datos. La operación pendiente se conserva aparte.</ErrorState><button type="button" className="shop-button-secondary" onClick={()=>editCart([])}>Eliminar sólo el borrador inválido</button></section>:!lines.length?confirmed?null:<EmptyState title="Tu carrito tiene lugar para algo bueno"><p>Explorá los productos publicados y elegí una cantidad.</p><Link href="/tienda/buscar" className="shop-button">Explorar la despensa</Link></EmptyState>:<>
    {!rows?<p role="status">Verificando cada línea del carrito…</p>:<ul className="shop-cart-lines">{rows.map((row,index)=><CartLine key={row.draft.variant_id} row={row} onRemove={()=>editCart(lines.filter((_,i)=>i!==index))} onAccept={()=>{if(row.estimate)editCart(lines.map((l,i)=>i===index?{...l,price_revision_id:row.estimate!.variant.price_revision_id,policy_version:row.estimate!.publication_version}:l));}}/>)}</ul>}
    <div className="shop-actions"><button type="button" className="shop-button-secondary" disabled={busy} onClick={()=>{setQuote(null);setReview(false);setRefresh(n=>n+1);}}>Volver a consultar el carrito</button><button type="button" className="shop-button-secondary" onClick={()=>editCart([])}>Vaciar borrador del carrito</button></div>
@@ -59,7 +61,7 @@ export function StorefrontCart({checkout=false}:{checkout?:boolean}){
     {recent.length>0&&<ul>{recent.map(o=><li key={o.id}><Link href={'/tienda/pedidos/'+o.id}>Pedido {o.id.slice(0,8)} · {states[o.state]??'Registrado'}</Link></li>)}</ul>}
     <button disabled={busy||blocked||!valid||confirmed!==null} onClick={()=>void act(async()=>{setQuote(null);setReview(false);await write(session.owner_id,'quote',{lines:lines!.map(({variant_id,quantity,unit})=>({variant_id,quantity,unit}))},(id,payload)=>send('quote',id,payload),accept);})}>Solicitar cotización del servidor</button>
    </>}
-   {quote&&<><QuoteSummary quote={quote}/><FulfillmentSelector value={method} onChange={value=>{setMethod(value);setReview(false);}} disabled={busy||blocked}/><label className="shop-check"><input type="checkbox" checked={review} disabled={busy||blocked} onChange={e=>setReview(e.target.checked)}/>Revisé esta cotización, sus cantidades y el carácter ficticio de la entrega</label>
+   {quote&&<><QuoteSummary quote={quote}/><p>Después de reservar, simulá el pago del total en tu pedido. Es necesario para registrar la entrega.</p><FulfillmentSelector value={method} onChange={value=>{setMethod(value);setReview(false);}} disabled={busy||blocked}/><label className="shop-check"><input type="checkbox" checked={review} disabled={busy||blocked} onChange={e=>setReview(e.target.checked)}/>Revisé esta cotización, sus cantidades y el carácter ficticio de la entrega</label>
     <button disabled={busy||blocked||!review||!session||quote.state!=='QUOTED'} onClick={()=>void act(async()=>{if(Date.now()>=Date.parse(quote.expires_at)){setReview(false);setError('La cotización venció. Revisá el carrito y solicitá una nueva por decisión explícita.');return;}await write(session!.owner_id,'create',{quote_id:quote.id,channel,method},(id,payload)=>send('create',id,payload),accept);})}>Confirmar pedido ficticio y reservar</button></>}
   </section>}
  </div>;
@@ -68,6 +70,26 @@ export function StorefrontCart({checkout=false}:{checkout?:boolean}){
 export function CustomerOrderDetail({id}:{id:string}){
  const [order,setOrder]=useState<CustomerOrder|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const generation=useRef(0);const current=useRef<CustomerOrder|null>(null);
- async function load(before:string|null=null){const token=++generation.current;setBusy(true);setError('');try{const result=await getCustomerOrder(id,before);if(token===generation.current){if(current.current&&BigInt(current.current.version)>BigInt(result.version))return;if(before&&current.current?.version!==result.version){setError('El pedido cambió. Consultá su estado actual antes de cargar historia previa.');return;}const value=before&&current.current?.version===result.version?{...result,history:[...current.current.history,...result.history.filter(e=>!current.current!.history.some(prior=>prior.version===e.version))]}:result;current.current=value;setOrder(value);}}catch(e){if(token===generation.current)setError(shopMessage(e));}finally{if(token===generation.current)setBusy(false);}}
- return <article><header className="shop-page-heading"><p className="shop-eyebrow">Tu pedido, con claridad</p><h1>Pedido ficticio</h1><p className="shop-identifier">{id}</p></header><button disabled={busy} onClick={()=>void load()}>Consultar estado de mi pedido</button>{error&&<ErrorState>{error}</ErrorState>}{order&&<><section className="shop-summary"><h2>{states[order.state]}</h2><p>{order.method==='PICKUP'?'Retiro ficticio':'Entrega ficticia'} · Sin cobro</p><PriceDisplay amount={order.total_ars}/><p>{order.notice}</p><p>Reserva hasta {new Date(order.reservation_expires_at).toLocaleString('es-AR')}. Consultar no extiende el plazo.</p>{order.effective_state!==order.state&&<ConflictNotice><p>Estado efectivo: {states[order.effective_state]}. La reserva ya no permite la entrega. El operador debe conciliarla explícitamente.</p></ConflictNotice>}<ul>{order.lines.map(l=><li key={l.id}><strong>{l.storefront.title} · {l.storefront.variant.title}</strong><p>{l.quantity} {l.unit} · <PriceDisplay amount={l.amount_ars}/></p></li>)}</ul></section><OrderTimeline order={order}/>{order.history_before_version&&<button disabled={busy} onClick={()=>void load(order.history_before_version)}>Ver historia anterior</button>}</>}</article>;
+ const owner=useRef<string|null>(null);
+ useEffect(()=>()=>{generation.current++;},[id]);
+ async function load(before:string|null=null){
+  const token=++generation.current;setBusy(true);setError('');
+  try{
+   const session=await getSession();
+   if(token!==generation.current)return;
+   if(owner.current!==session.owner_id){current.current=null;setOrder(null);owner.current=session.owner_id;}
+   const result=await getCustomerOrder(id,before);
+   const after=await getSession();
+   if(after.owner_id!==session.owner_id)throw new Error('Guest session changed');
+   if(token===generation.current){
+    if(!acceptsOrderRead(current.current,result))return;
+    if(before&&current.current?.version!==result.version){setError('El pedido cambió. Consultá su estado actual antes de cargar historia previa.');return;}
+    const value=before&&current.current?.version===result.version?{...result,history:[...current.current.history,...result.history.filter(e=>!current.current!.history.some(prior=>prior.version===e.version))]}:result;
+    current.current=value;setOrder(value);
+   }
+  }catch(e){if(token===generation.current){current.current=null;setOrder(null);setError(shopMessage(e));}}
+  finally{if(token===generation.current)setBusy(false);}
+ }
+
+ return <article><header className="shop-page-heading"><p className="shop-eyebrow">Tu pedido, con claridad</p><h1>Pedido ficticio</h1><p className="shop-identifier">{id}</p></header><button disabled={busy} onClick={()=>void load()}>Consultar estado de mi pedido</button>{error&&<ErrorState>{error}</ErrorState>}{order?.id===id&&<><section className="shop-summary"><h2>{states[order.state]}</h2><p>{order.method==='PICKUP'?'Retiro ficticio':'Entrega ficticia'} · Sin dinero real</p><PriceDisplay amount={order.total_ars}/><p>{order.notice}</p><p>Reserva hasta {new Date(order.reservation_expires_at).toLocaleString('es-AR')}. Consultar no extiende el plazo.</p>{order.effective_state!==order.state&&<ConflictNotice><p>Estado efectivo: {states[order.effective_state]}. La reserva ya no permite la entrega. El operador debe conciliarla explícitamente.</p></ConflictNotice>}<ul>{order.lines.map(l=><li key={l.id}><strong>{l.storefront.title} · {l.storefront.variant.title}</strong><p>{l.quantity} {l.unit} · <PriceDisplay amount={l.amount_ars}/></p></li>)}</ul></section><GuestPayment key={order.id} order={order} refresh={()=>load()}/><OrderTimeline order={order}/>{order.history_before_version&&<button disabled={busy} onClick={()=>void load(order.history_before_version)}>Ver historia anterior</button>}</>}</article>;
 }

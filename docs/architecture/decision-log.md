@@ -31,6 +31,7 @@
 
 | [ADR-035](adr/ADR-035-isolated-natural-storefront.md) | Isolated Natural Editorial Storefront | Proposed | 2026-12-03 |
 | [ADR-036](adr/ADR-036-isolated-payments-and-reconciliation.md) | Isolated Payments, durable evidence and reconciliation | Proposed | 2026-12-16 |
+| [ADR-037](adr/ADR-037-storefront-simulated-funding.md) | Full simulated funding for new guest orders | Proposed | 2026-12-18 |
 
 See `adr/ADR-TEMPLATE.md` for the required format.
 

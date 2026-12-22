@@ -1,3 +1,4 @@
+import { validFunding, type WebFunding } from './payment-contract';
 import { validMeasurementTimestamp } from '../../lib/operations-api';
 import { uuid, normalizeOrderPayload, Payload } from '../../lib/orders-api';
 import { canonicalQuantity, quantityBase, convertMass } from '../../lib/quantities';
@@ -18,8 +19,8 @@ export type Estimate={product_id:string;slug:string;title:string;variant:ShopVar
 export type Session={owner_id:string;expires_at:string;channel:typeof channel};
 export type QuoteLine={variant_id:string;quantity:string;unit:'EACH'|'G'|'KG';amount_ars:string;storefront:Estimate};
 export type Quote={id:string;state:'QUOTED'|'CONSUMED'|'EXPIRED';expires_at:string;created_at:string;currency:'ARS';total_ars:string;lines:QuoteLine[]};
-export type CustomerOrder={id:string;quote_id:string;method:'PICKUP'|'DELIVERY';state:string;effective_state:string;version:string;currency:'ARS';total_ars:string;
- designation:'FICTIONAL_UNSETTLED';created_at:string;updated_at:string;notice:string;reservation_expires_at:string;lines:(QuoteLine&{id:string})[];
+export type CustomerOrder={web_payment?:WebFunding;id:string;quote_id:string;method:'PICKUP'|'DELIVERY';state:string;effective_state:string;version:string;currency:'ARS';total_ars:string;
+ designation:'FICTIONAL_UNSETTLED'|'FICTIONAL_WEB_SIMULATOR';created_at:string;updated_at:string;notice:string;reservation_expires_at:string;lines:(QuoteLine&{id:string})[];
  history:{version:string;action:string;created_at:string}[];history_before_version:string|null};
 export type Receipt={operation_id:string;owner_id:string;channel:typeof channel;action:'quote'|'create';outcome:'COMMITTED'|'REJECTED';request:Payload;
  result:Quote|CustomerOrder|{code:string;notice:string}};
@@ -47,7 +48,7 @@ function validLines(lines:unknown,total:unknown):lines is QuoteLine[]{
 }
 export function validQuote(v:unknown):v is Quote{return isRecord(v)&&uuid(v.id)&&['QUOTED','CONSUMED','EXPIRED'].includes(String(v.state))&&validMeasurementTimestamp(v.expires_at)&&validMeasurementTimestamp(v.created_at)&&v.currency==='ARS'&&validLines(v.lines,v.total_ars);}
 export function validCustomerOrder(v:unknown):v is CustomerOrder{
- return isRecord(v)&&uuid(v.id)&&uuid(v.quote_id)&&['PICKUP','DELIVERY'].includes(String(v.method))&&Object.hasOwn(states,String(v.state))&&Object.hasOwn(states,String(v.effective_state))&&version(v.version)&&v.currency==='ARS'&&v.designation==='FICTIONAL_UNSETTLED'&&validMeasurementTimestamp(v.created_at)&&validMeasurementTimestamp(v.updated_at)&&validMeasurementTimestamp(v.reservation_expires_at)&&text(v.notice,300)&&validLines(v.lines,v.total_ars)&&v.lines.every(l=>'id' in l&&uuid(l.id))&&Array.isArray(v.history)&&v.history.length<=50&&v.history.every(e=>isRecord(e)&&version(e.version)&&text(e.action,32)&&validMeasurementTimestamp(e.created_at))&&(v.history_before_version===null||version(v.history_before_version));
+ return isRecord(v)&&(v.web_payment===undefined||validFunding(v.web_payment))&&uuid(v.id)&&uuid(v.quote_id)&&['PICKUP','DELIVERY'].includes(String(v.method))&&Object.hasOwn(states,String(v.state))&&Object.hasOwn(states,String(v.effective_state))&&version(v.version)&&v.currency==='ARS'&&v.designation===(v.web_payment===undefined?'FICTIONAL_UNSETTLED':'FICTIONAL_WEB_SIMULATOR')&&validMeasurementTimestamp(v.created_at)&&validMeasurementTimestamp(v.updated_at)&&validMeasurementTimestamp(v.reservation_expires_at)&&text(v.notice,300)&&validLines(v.lines,v.total_ars)&&v.lines.every(l=>'id' in l&&uuid(l.id))&&Array.isArray(v.history)&&v.history.length<=50&&v.history.every(e=>isRecord(e)&&version(e.version)&&text(e.action,32)&&validMeasurementTimestamp(e.created_at))&&(v.history_before_version===null||version(v.history_before_version));
 }
 export function validSession(v:unknown):v is Session{return isRecord(v)&&uuid(v.owner_id)&&validMeasurementTimestamp(v.expires_at)&&v.channel===channel;}
 export function validReceipt(v:unknown):v is Receipt{

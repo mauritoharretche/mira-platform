@@ -4,7 +4,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 from audit.models import OrderAuditEntry, CatalogStorefrontAuditEntry
 from catalog import storefront
@@ -120,30 +120,6 @@ class StorefrontApplicationTests(TestCase):
         historical=internal_create(actor,internal_quote(actor,self.variants[:1]))
         with self.assertRaises(OrderNotFoundError): customer.read_order(principal=self.staff,order_id=UUID(historical['id']))
 
-    def test_real_staff_fulfillment_attribution_and_no_financial_records(self):
-        for variant, qty, unit in ((self.variants[0],'2','EACH'),(self.variants[1],'125.001','G')):
-            q=quote(self.guest,variant,qty,unit); order=create(self.guest,q)['result']
-            staff=customer.read_order(principal=self.staff,order_id=UUID(order['id']))
-            for allocation in staff['reservation']['allocations']:
-                line=next(l for l in staff['lines'] if l['variant_id']==allocation['variant_id'])
-                amount=format_quantity(int(allocation['base_quantity']),line['accounting_unit'])
-                measurement=None if unit=='EACH' else {'id':str(uuid4()),'net':amount,'unit':'G','resolution':'0.001',
-                    'observed_at':timezone.now().isoformat(),'provenance':'FICTIONAL_MANUAL','verified':True,'stable':True}
-                response=command(self.staff,'prepare',{'order_id':staff['id'],'expected_version':staff['version'],
-                    'line_id':line['id'],'allocation_id':allocation['id'],'quantity':amount,'unit':line['accounting_unit'],'measurement':measurement})
-                self.assertEqual(response['outcome'],'COMMITTED'); staff=response['result']
-            for action in ('ready','fulfill'):
-                response=command(self.staff,action,{'order_id':staff['id'],'expected_version':staff['version']})
-                self.assertEqual(response['outcome'],'COMMITTED'); staff=response['result']
-            self.assertEqual(customer.read_order(principal=self.guest,order_id=UUID(staff['id']))['state'],'FULFILLED')
-        self.assertEqual(StockPosition.objects.get(variant=self.variants[0]).on_hand,8)
-        self.assertEqual(StockPosition.objects.get(variant=self.variants[1]).on_hand,874999)
-        self.assertEqual(StockMovement.objects.filter(kind='CONSUMPTION').count(),2)
-        self.assertEqual(OrderEvent.objects.count(),OrderAuditEntry.objects.count())
-        self.assertEqual(set(OrderEvent.objects.filter(action='orders.fulfilled').values_list('actor_id',flat=True)),{str(self.staff.pk)})
-        self.assertEqual(set(OrderEvent.objects.filter(action='orders.created').values_list('actor_id',flat=True)),{'guest:'+str(guest_owner(principal=self.guest).pk)})
-        self.assertFalse(Sale.objects.exists()); self.assertFalse(FinancialOperation.objects.exists())
-
     def test_committed_replay_is_prior_to_later_quote_expiry_and_no_duplicate(self):
         q=quote(self.guest,self.variants[0]); op=uuid4(); response=create(self.guest,q,op)
         with patch('orders.application.timezone.now',return_value=timezone.now()+timedelta(seconds=310)):
@@ -217,3 +193,36 @@ class StorefrontApplicationTests(TestCase):
         result=detail(slug=self.publications[0]['slug']);values={v['id']:v for v in result['variants']}
         self.assertEqual(len(values),2);self.assertTrue(values[str(self.variants[0].pk)]['requestable'])
         self.assertFalse(values[str(variant.pk)]['requestable']);self.assertEqual(values[str(variant.pk)]['unit_price_ars'],'120.00')
+
+
+class PaidStorefrontFulfillmentTests(TransactionTestCase):
+    def setUp(self):
+        self.preparer, self.category, self.location, self.variants, self.publications = prepare_storefront()
+        self.guest = guest()
+        self.staff = customer_staff()
+
+    def test_real_staff_fulfillment_attribution_and_no_pos_records(self):
+        for variant, qty, unit in ((self.variants[0],'2','EACH'),(self.variants[1],'125.001','G')):
+            q=quote(self.guest,variant,qty,unit); order=create(self.guest,q)['result']
+            from payments.storefront import pay
+            pay(principal=self.guest, operation_id=uuid4(), order_id=UUID(order['id']), expected_version=order['version'])
+            staff=customer.read_order(principal=self.staff,order_id=UUID(order['id']))
+            for allocation in staff['reservation']['allocations']:
+                line=next(l for l in staff['lines'] if l['variant_id']==allocation['variant_id'])
+                amount=format_quantity(int(allocation['base_quantity']),line['accounting_unit'])
+                measurement=None if unit=='EACH' else {'id':str(uuid4()),'net':amount,'unit':'G','resolution':'0.001',
+                    'observed_at':timezone.now().isoformat(),'provenance':'FICTIONAL_MANUAL','verified':True,'stable':True}
+                response=command(self.staff,'prepare',{'order_id':staff['id'],'expected_version':staff['version'],
+                    'line_id':line['id'],'allocation_id':allocation['id'],'quantity':amount,'unit':line['accounting_unit'],'measurement':measurement})
+                self.assertEqual(response['outcome'],'COMMITTED'); staff=response['result']
+            for action in ('ready','fulfill'):
+                response=command(self.staff,action,{'order_id':staff['id'],'expected_version':staff['version']})
+                self.assertEqual(response['outcome'],'COMMITTED'); staff=response['result']
+            self.assertEqual(customer.read_order(principal=self.guest,order_id=UUID(staff['id']))['state'],'FULFILLED')
+        self.assertEqual(StockPosition.objects.get(variant=self.variants[0]).on_hand,8)
+        self.assertEqual(StockPosition.objects.get(variant=self.variants[1]).on_hand,874999)
+        self.assertEqual(StockMovement.objects.filter(kind='CONSUMPTION').count(),2)
+        self.assertEqual(OrderEvent.objects.count(),OrderAuditEntry.objects.count())
+        self.assertEqual(set(OrderEvent.objects.filter(action='orders.fulfilled').values_list('actor_id',flat=True)),{str(self.staff.pk)})
+        self.assertEqual(set(OrderEvent.objects.filter(action='orders.created').values_list('actor_id',flat=True)),{'guest:'+str(guest_owner(principal=self.guest).pk)})
+        self.assertFalse(Sale.objects.exists()); self.assertFalse(FinancialOperation.objects.exists())
