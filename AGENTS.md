@@ -130,7 +130,7 @@ These are engineering guardrails, not final business rules. Domain behavior must
 - Present the full patch, including new files, for human review. Publication requires explicit external maintainer approval naming the exact canonical manifest SHA-256. Supplying a digest is not independent proof of authorization; any content change invalidates approval.
 - The delivery tool verifies correspondence to external approval, not the identity or authenticity of that approval. The trusted operator must verify the human decision and use reviewed tooling from the approved baseline.
 - Bootstrap Engineering Automation through the existing manually approved publication process. Its own real publication command remains blocked until Gate B protections are active and effectively verified; there is no bootstrap bypass.
-- Require successful backend, frontend, Ubuntu x64 and macOS ARM64 toolchain jobs for the exact PR revision, followed by separate explicit merge approval naming its commit SHA. Use SHA-bound squash merge, without admin bypass, auto-merge or branch deletion flags.
+- Require successful backend, frontend and Ubuntu x64 toolchain jobs for the exact PR revision and a separate local macOS ARM64 engineering run on the trusted candidate tree (see docs/engineering/delivery-automation.md), followed by separate explicit merge approval naming its commit SHA. Use SHA-bound squash merge, without admin bypass, auto-merge or branch deletion flags.
 - Verify the squash parent/tree and new post-merge CI. Integration is not deployment or authorization for non-test migrations.
 - Keep commits small, atomic and descriptive.
 - Never force-push, rewrite shared history or delete `main`.

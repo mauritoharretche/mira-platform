@@ -3,9 +3,17 @@
 Gate A supplies local tooling and tests. ADR-018 is Accepted. This document does
 not activate GitHub protections, approve any content, or authorize publication.
 
+ADR-038 was accepted by the maintainer on 2026-12-23. It replaces only the
+remote job set and Darwin verification location described in ADR-018 and older
+ADRs or milestone plans; their historical text and recorded CI outcomes remain
+unchanged. The target policy below takes effect only through the separately
+approved CI-03 publication, Gate B and SHA-bound merge transition. Until then,
+main, its trusted baseline tool and the effective four-check ruleset retain their
+existing execution gates. Do not use the proposed tool to authorize itself.
+
 ## Bootstrap first
 
-Publish the first engineering automation PR through the existing manually
+For historical context, the original bootstrap required publishing the first engineering automation PR through the existing manually
 approved process: complete patch, explicit staging/commit/push/PR authorization,
 four CI successes, separate SHA-specific merge approval, squash merge and fresh
 post-merge CI. Preserve its branch. Do not use the new publication command to
@@ -13,15 +21,36 @@ bootstrap itself.
 
 `publish --execute` always reads configured and effective GitHub protections
 before staging. The active protect-main ruleset must match the reviewed policy,
-including required PRs, four source-bound strict checks and no bypass actors.
+including required PRs, three source-bound strict checks and no bypass actors.
 The running tool must also match the copy already committed in the approved
 baseline. There is no bootstrap override. Local JSON is not evidence of remote
 enforcement.
 
 Gate B is separate: authorize the exact settings delta, read back actual rules,
-verify all four contexts and GitHub Actions source, and observe a separately
+verify all three contexts and GitHub Actions source, and observe a separately
 approved harmless PR while pending and passing. Its publication and merge still
 need their own approvals. Keep auto-merge and automatic branch deletion disabled.
+
+## Local macOS ARM64 review
+
+Before approving a squash, inspect the exact reviewed source, current base and
+integration tree. Use a clean private copy of that trusted tree without secrets
+or user configuration. Never automatically run code from forks on a personal Mac.
+On native Darwin arm64 check the pinned tool versions, Python machine and Node
+architecture. Run the engineering suite with the locked toolchain:
+
+```sh
+mise exec -- python -I -B -m unittest discover -s tests/engineering -p 'test_*.py'
+```
+
+Record the source SHA, base SHA, integration tree, approved manifest digest,
+tool versions and test summary privately. Require full discovery, a successful
+exit and no skips. Investigate reductions in coverage. Repeat after changes to
+source, base or integration tree. Stop if evidence is missing or stale.
+Compare the squash tree with the tested tree. The maintainer checks this record
+manually. GitHub and the delivery CLI enforce only the three remote jobs.
+A local run does not prove a clean hosted installation. Keep Darwin lock entries.
+The historical CI-03A pilot was pinned to PR 40 and cannot verify other trees.
 
 ## Runtime and commands
 
@@ -184,7 +213,6 @@ no bypass and exact GitHub Actions integration ID 15368 for:
 - backend
 - frontend
 - Toolchain (ubuntu-latest)
-- Toolchain (macos-15)
 
 GitHub returns two explicit pull-request parameters that the local policy also
 declares: `required_reviewers: []` and
@@ -277,7 +305,7 @@ mise exec -- python -I -B -m unittest discover -s tests/engineering -p 'test_*.p
 Tests use temporary repositories, local bare remotes and mocked GitHub responses.
 Only those fixtures permit test staging/commit/push. The real repository and
 GitHub remain unmodified during Gate A verification. Existing backend/frontend
-quality gates remain required; no new dependency or fifth CI job is introduced.
+quality gates remain required; no new dependency or additional CI job is introduced.
 
 Delivery does not migrate development databases, reset volumes, deploy or enable
 operational use. Only the existing independently authorized test runner may apply

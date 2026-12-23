@@ -32,6 +32,7 @@
 | [ADR-035](adr/ADR-035-isolated-natural-storefront.md) | Isolated Natural Editorial Storefront | Proposed | 2026-12-03 |
 | [ADR-036](adr/ADR-036-isolated-payments-and-reconciliation.md) | Isolated Payments, durable evidence and reconciliation | Proposed | 2026-12-16 |
 | [ADR-037](adr/ADR-037-storefront-simulated-funding.md) | Full simulated funding for new guest orders | Proposed | 2026-12-18 |
+| [ADR-038](adr/ADR-038-ubuntu-ci-local-darwin.md) | Ubuntu CI and local Apple Silicon verification | Accepted | 2026-12-23 |
 
 See `adr/ADR-TEMPLATE.md` for the required format.
 
@@ -49,3 +50,13 @@ backup/restore verification. No deployment or commercial activation approval.
 See [ADR-033](adr/ADR-033-secure-operational-foundations.md).
 
 ADR-034 was accepted under the explicit WEB-01 mandate after checking the merged ORDERS-01 tree and all four post-merge jobs in run47151394372, attempt1. Acceptance covers existing isolated internal operator behavior only, not storefront or non-test activation.
+
+## ADR-038 — Ubuntu CI and local Apple Silicon verification
+
+Accepted by Mauro Harretche on 2026-12-23 under the explicit CI-03 final candidate
+consolidation decision. Backend Ubuntu, frontend Ubuntu and toolchain Ubuntu x64
+remain required remotely; native macOS ARM64 engineering validation moves to
+local review. Only the historical remote job set and Darwin verification location
+are amended; all other ADR-018 protections remain. Acceptance does not authorize
+publication, Gate B settings changes, merge or deployment. The existing four-check
+execution gates remain in place until the separately approved coordinated transition.

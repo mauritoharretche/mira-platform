@@ -28,8 +28,7 @@
         "required_status_checks": [
           {"context": "backend", "integration_id": 15368},
           {"context": "frontend", "integration_id": 15368},
-          {"context": "Toolchain (ubuntu-latest)", "integration_id": 15368},
-          {"context": "Toolchain (macos-15)", "integration_id": 15368}
+          {"context": "Toolchain (ubuntu-latest)", "integration_id": 15368}
         ]
       }
     }

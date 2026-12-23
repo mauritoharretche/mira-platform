@@ -18,7 +18,7 @@ REPOSITORY = "mauritoharretche/mira-platform"
 REPOSITORY_ID = 1447558426
 MAINTAINER = "Mauro Harretche"
 WORKFLOW = ".github/workflows/engineering-foundation.yml"
-JOBS = ("backend", "frontend", "Toolchain (ubuntu-latest)", "Toolchain (macos-15)")
+JOBS = ("backend", "frontend", "Toolchain (ubuntu-latest)")
 TOOL_PATH = "scripts/engineering/delivery.py"
 POLICY_PATH = ".github/rulesets/protect-main.json"
 APP_ID = 15368
@@ -621,7 +621,7 @@ def verify_run(gh, *, head, event, base, number=None, tree=None, checkout=None):
         raise Pending("Required CI jobs are missing or pending")
     require(run["conclusion"] == "success", "Workflow did not succeed")
     checks = gh.items(endpoint("/commits/" + head + "/check-runs?filter=latest"), "check_runs")
-    require(len(checks) == 4 and {c["name"] for c in checks} == set(JOBS), "Missing or ambiguous required checks")
+    require(len(checks) == len(JOBS) and {c["name"] for c in checks} == set(JOBS), "Missing or ambiguous required checks")
     require(all(c["app"]["id"] == APP_ID and c["app"]["slug"] == "github-actions"
                 and c["head_sha"] == head and c["status"] == "completed" and c["conclusion"] == "success"
                 and c["check_suite"]["id"] == run["check_suite_id"]

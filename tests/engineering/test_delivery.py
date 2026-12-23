@@ -703,7 +703,30 @@ class DeliveryTests(unittest.TestCase):
                     with self.assertRaises(d.Blocked):
                         d.verify_rules(self.gh)
 
-    def test_ci_requires_four_successful_correlated_jobs_and_checkout_evidence(self):
+    def test_ci_requires_exact_ubuntu_workflow_and_policy(self):
+        expected = ("backend", "frontend", "Toolchain (ubuntu-latest)")
+        self.assertEqual(d.JOBS, expected)
+        self.assertEqual(d.CHECK_PARAMETERS["required_status_checks"],
+                         [{"context": name, "integration_id": 15368} for name in expected])
+        workflow = (SOURCE.parents[2] / d.WORKFLOW).read_text()
+        self.assertIn("    name: Toolchain (ubuntu-latest)\n    runs-on: ubuntu-latest", workflow)
+        self.assertNotIn("macos-15", workflow)
+
+    def test_ci_rejects_obsolete_job_and_extra_or_missing_checks(self):
+        head, base = "a" * 40, "b" * 40
+        self.gh.base = base
+        for change in ("legacy", "duplicate", "missing"):
+            self.gh.workflow(head, base)
+            if change == "legacy":
+                self.gh.jobs.append({**self.gh.jobs[0], "id": 999, "name": "Toolchain (macos-15)"})
+            elif change == "duplicate":
+                self.gh.checks.append(copy.deepcopy(self.gh.checks[0]))
+            else:
+                self.gh.checks.pop()
+            with self.subTest(change=change), self.assertRaises(d.Blocked):
+                d.ci(self.gh, 9, head, base)
+
+    def test_ci_requires_three_successful_correlated_jobs_and_checkout_evidence(self):
         head, base = "a" * 40, "b" * 40
         self.gh.base = base
         self.gh.workflow(head, base)
