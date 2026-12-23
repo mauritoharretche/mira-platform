@@ -9,9 +9,9 @@
 
 Review the entire patch, including new files, before explicit publication authorization. Engineering Automation binds that authorization to a canonical manifest SHA-256. Passing a digest does not authenticate an approver: an external, explicit maintainer decision naming it must exist and be verified by the trusted operator.
 
-Publish only the approved paths/content, with an atomic commit and non-force push. Require backend, frontend, Toolchain (ubuntu-latest) and Toolchain (macos-15) to complete successfully for the exact revision. Missing, pending, skipped, neutral, cancelled and failed jobs are not sufficient.
+Publish only the approved paths/content, with an atomic commit and non-force push. Require backend, frontend and Toolchain (ubuntu-latest) to complete successfully for the exact revision. Missing, pending, skipped, neutral, cancelled and failed jobs are not sufficient.
 
-Obtain separate merge approval for the exact PR head and current main SHA. Use squash only, with the expected head SHA. Do not use admin bypass, auto-merge, branch deletion flags, automatic branch updates, rebase or destructive resets. Preserve the feature branch. Verify the resulting commit's parent/tree and all four new post-merge CI results before declaring integration verified.
+Record local Apple Silicon verification as described in [delivery automation](delivery-automation.md). Obtain separate merge approval for the exact PR head and current main SHA. Use squash only, with the expected head SHA. Do not use admin bypass, auto-merge, branch deletion flags, automatic branch updates, rebase or destructive resets. Preserve the feature branch. Verify the resulting commit's parent/tree and all three new post-merge CI results before declaring integration verified.
 
 ## Bootstrap and activation
 

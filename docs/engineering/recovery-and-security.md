@@ -32,7 +32,7 @@ source, transaction evidence and original operation IDs; escalate before any wri
 
 1. Separate written deployment, activation and migration approval; identify exact
    application commit, image digest/provenance/SBOM, schema and allowed environment.
-2. Verify CI exact revision and all four jobs; scan dependencies and container OS;
+2. Verify CI exact revision, all three remote jobs and local macOS ARM64 verification under ADR-038; scan dependencies and container OS;
    validate no private artifacts, default-disabled business surface, non-root UID,
    resource limits and signal behavior. A build success is not a security scan.
 3. Validate runtime secrets without printing values; separate roles/DB destinations,

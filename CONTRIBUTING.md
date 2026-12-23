@@ -35,7 +35,7 @@ Every pull request should include:
 
 Keep changes focused and reasonably small. Human approval remains required for architecture, security, data, payment, privacy and production-sensitive changes.
 
-Review the complete patch, including new files, before publication. Record explicit external maintainer approval naming the canonical manifest SHA-256; a command-line digest alone is not approval. Changed content needs new approval. After publication, require all four established CI jobs and separate approval of the exact PR head SHA before squash merge. Auto-merge remains disabled; preserve branches and verify post-merge CI.
+Review the complete patch, including new files, before publication. Record explicit external maintainer approval naming the canonical manifest SHA-256; a command-line digest alone is not approval. Changed content needs new approval. After publication, require all three established CI jobs, local macOS ARM64 verification and separate approval of the exact PR head SHA before squash merge. Auto-merge remains disabled; preserve branches and verify post-merge CI.
 
 Engineering Automation itself must bootstrap through the existing manually approved workflow. Do not use its real publication path before Gate B protections are active and verified. See [Delivery automation](docs/engineering/delivery-automation.md) for manifests, trust boundaries and partial-failure handling.
 

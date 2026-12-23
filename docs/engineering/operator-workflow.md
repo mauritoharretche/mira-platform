@@ -164,8 +164,9 @@ Selecting config.settings.test alone does not switch a standalone server to the
 test database. Never start an independent server with it expecting isolation.
 
 Retain lint, strict typecheck, Vitest, production build, production/full dependency
-audit, delivery tests and diff/secret checks. Preserve the four required GitHub
-checks; E2E executes within backend, not a new protection context.
+audit, delivery tests and diff/secret checks. Preserve the three required GitHub
+checks and local macOS ARM64 verification under ADR-038; E2E executes within
+backend, not a new protection context.
 
 ## Dependency-risk disposition and SEC-01 update
 
@@ -185,7 +186,7 @@ authorize production deployment or real operator exposure.
 
 Present the full approved allowlist patch and observed evidence before ADR
 acceptance or publication. Publication binds a canonical manifest to explicit
-human approval; merge is separately SHA-authorized after four successful checks.
+human approval; merge is separately SHA-authorized after three successful remote checks and local macOS ARM64 verification under ADR-038.
 Integration does not authorize use of mira, deployment or real operator creation.
 Disable the surface on failure and favor reviewed forward fixes. Preserve every
 business movement and Audit record; no destructive recovery is implicit.

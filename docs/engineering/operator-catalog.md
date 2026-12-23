@@ -99,7 +99,7 @@ provisioning or standalone demonstration server is authorized by these instructi
 
 Retain all backend/delivery/frontend/browser gates, frozen installs, lint,
 typecheck, production build, production audit and full audit. Required CI remains
-backend, frontend, Toolchain (ubuntu-latest) and Toolchain (macos-15).
+backend, frontend and Toolchain (ubuntu-latest), plus local macOS ARM64 verification under ADR-038 and the delivery runbook.
 
 GHSA-g3hv-75wg-m249 / CVE-2026-118764 was a preexisting moderate development-only
 transitive minimatch advisory. Its temporary acceptance covered isolated fictional
