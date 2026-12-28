@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone as datetime_timezone
 from uuid import UUID
 
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from audit import application as audit_application
@@ -79,7 +79,13 @@ def _eligible(balance, now):
 
 def _reserved(balance_id, now):
     return ReservationAllocation.objects.using("default").filter(balance_id=balance_id,
-        reservation__state="ACTIVE", reservation__expires_at__gt=now).aggregate(total=Sum("quantity"))["total"] or 0
+        reservation__state="ACTIVE").filter(Q(reservation__expires_at__gt=now)
+        | Q(reservation__paid_commitment__isnull=False)).aggregate(total=Sum("quantity"))["total"] or 0
+
+
+def _paid(reservation):
+    from .models import PaidReservationCommitment
+    return PaidReservationCommitment.objects.filter(reservation_id=reservation.pk).exists()
 
 
 def _balances(variant_id):
@@ -126,7 +132,7 @@ def _find(reservation_id):
 
 
 def _snapshot(reservation, now):
-    effective = "EXPIRED" if reservation.state == "ACTIVE" and reservation.expires_at <= now else reservation.state
+    effective = "EXPIRED" if reservation.state == "ACTIVE" and reservation.expires_at <= now and not _paid(reservation) else reservation.state
     return {"id": str(reservation.pk), "operation_id": str(reservation.operation_id), "source": reservation.source,
         "reference": reservation.reference, "state": reservation.state, "effective_state": effective,
         "created_at": reservation.created_at.isoformat(), "expires_at": reservation.expires_at.isoformat(),
@@ -141,7 +147,7 @@ def _snapshot(reservation, now):
 
 
 def _expire_one(actor, reservation, now, operation_id=None):
-    if reservation.state == "ACTIVE" and reservation.expires_at <= now:
+    if reservation.state == "ACTIVE" and reservation.expires_at <= now and not _paid(reservation):
         reservation.state = "EXPIRED"
         reservation.save(using="default", update_fields=["state"])
         _event(actor, "reservation.expired", reservation=reservation, operation_id=operation_id)
@@ -346,7 +352,7 @@ def expire_reservations(*, principal: object, limit: int = 100) -> int:
     if type(limit) is not int or not 1 <= limit <= 1000:
         raise InventoryValidationError("Cleanup limit outside bounds")
     now = timezone.now()
-    rows = list(StockReservation.objects.using("default").filter(state="ACTIVE", expires_at__lte=now)
+    rows = list(StockReservation.objects.using("default").filter(state="ACTIVE", expires_at__lte=now, paid_commitment__isnull=True)
                 .order_by("expires_at", "id")[:limit])
     for reservation in rows:
         _expire_one(actor, reservation, now)

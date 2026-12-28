@@ -319,7 +319,7 @@ class ReservationAuditEntry(models.Model):
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(action__in=[
             "reservation.created", "reservation.allocated", "reservation.released", "reservation.expired",
-            "reservation.consumed", "reservation.invalidated", "stock.classified", "location.eligibility",
+            "reservation.consumed", "reservation.invalidated", "reservation.paid_committed", "stock.classified", "location.eligibility",
         ]), name="audit_reservation_action_valid"),
             models.CheckConstraint(condition=GreaterThan(Length(Trim("actor_id")), 0), name="audit_reservation_actor_valid")]
 
@@ -405,4 +405,4 @@ class PaymentAuditEntry(models.Model):
     action = models.CharField(max_length=32)
     occurred_at = models.DateTimeField(auto_now_add=True)
     class Meta:
-        constraints = [models.CheckConstraint(condition=models.Q(action__in=["intent.created", "attempt.created", "dispatch.claimed", "dispatch.unknown", "evidence.received", "evidence.applied", "refund.requested", "reconciliation.recorded"]), name="audit_payment_action")]
+        constraints = [models.CheckConstraint(condition=models.Q(action__in=["intent.created", "attempt.created", "dispatch.claimed", "dispatch.unknown", "evidence.received", "evidence.applied", "refund.requested", "reconciliation.recorded", "provider.bound", "provider.prepared", "provider.result", "provider.observed"]), name="audit_payment_action")]

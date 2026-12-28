@@ -20,6 +20,7 @@ class PaymentIntent(models.Model):
 
     class Meta:
         permissions = [("read_payment", "Read own isolated payment evidence"),
+            ("manage_provider", "Manage isolated fictional provider contracts"),
             ("manage_payment", "Create own isolated intents and attempts"),
             ("simulate_payment", "Dispatch and resolve own deterministic simulator commands"),
             ("refund_payment", "Request own simulated refunds"),
@@ -45,8 +46,9 @@ class PaymentCommand(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     intent = models.ForeignKey(PaymentIntent, on_delete=models.PROTECT, related_name="commands")
     kind = models.CharField(max_length=8)
+    provider = models.CharField(max_length=16, default="SIMULATOR")
     amount_ars = models.DecimalField(max_digits=14, decimal_places=2)
-    scenario = models.CharField(max_length=16)
+    scenario = models.CharField(max_length=16, blank=True)
     state = models.CharField(max_length=16, default="QUEUED")
     claimed_at = models.DateTimeField(null=True)
     revision = models.PositiveBigIntegerField(default=0)
@@ -56,8 +58,11 @@ class PaymentCommand(models.Model):
         constraints = [
             models.CheckConstraint(condition=bounds("amount_ars", positive=True), name="pay_command_amount"),
             models.CheckConstraint(condition=(models.Q(kind="CHARGE") & ~models.Q(state="REFUNDED")) | (models.Q(kind="REFUND") & ~models.Q(state="CAPTURED")), name="pay_command_kind_state"),
-            models.CheckConstraint(condition=models.Q(kind__in=["CHARGE", "REFUND"], scenario__in=SCENARIOS,
-                state__in=["QUEUED", "DISPATCHING", "UNKNOWN", "PENDING", "CAPTURED", "REFUNDED", "REJECTED"]), name="pay_command_shape"),
+            models.CheckConstraint(condition=models.Q(kind__in=["CHARGE", "REFUND"],
+                state__in=["QUEUED", "DISPATCHING", "UNKNOWN", "PENDING", "CAPTURED", "REFUNDED", "REJECTED"]) & (
+                models.Q(provider="SIMULATOR", scenario__in=SCENARIOS)
+                | models.Q(provider="MERCADO_PAGO", scenario="", kind="CHARGE",
+                    state__in=["QUEUED", "DISPATCHING", "UNKNOWN", "PENDING", "REJECTED"])), name="pay_command_shape"),
             models.UniqueConstraint(fields=["intent"], condition=models.Q(kind="CHARGE", state__in=["QUEUED", "DISPATCHING", "UNKNOWN", "PENDING", "CAPTURED"]), name="pay_one_live_charge"),
         ]
 
@@ -108,3 +113,69 @@ class Reconciliation(models.Model):
     snapshot = models.JSONField()
     snapshot_sha256 = models.CharField(max_length=64)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ProviderBinding(models.Model):
+    """Frozen external context; existing intents remain exclusively SIMULATOR."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    intent = models.OneToOneField(PaymentIntent, on_delete=models.PROTECT, related_name="provider_binding")
+    provider = models.CharField(max_length=16, default="MERCADO_PAGO")
+    mode = models.CharField(max_length=16, default="SANDBOX")
+    receiver = models.CharField(max_length=32)
+    application = models.CharField(max_length=32)
+    policy = models.CharField(max_length=32)
+    terms_sha256 = models.CharField(max_length=64)
+    external_reference = models.CharField(max_length=64, default=uuid.uuid4)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(provider="MERCADO_PAGO", mode="SANDBOX",
+            policy="EXTERNAL_FULL_MP_FAKE_V1"), name="pay_provider_fake_only"),
+            models.UniqueConstraint(fields=["provider", "mode", "receiver", "external_reference"], name="pay_provider_reference_unique")]
+
+
+class ProviderAttempt(models.Model):
+    command = models.OneToOneField(PaymentCommand, primary_key=True, on_delete=models.PROTECT, related_name="provider_attempt")
+    binding = models.ForeignKey(ProviderBinding, on_delete=models.PROTECT, related_name="attempts")
+    idempotency_key = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    external_reference = models.CharField(max_length=64, unique=True)
+    request_body = models.JSONField()
+    request_sha256 = models.CharField(max_length=64)
+    deadline = models.DateTimeField()
+    generation = models.PositiveBigIntegerField(default=0)
+    applied_generation = models.PositiveBigIntegerField(default=0)
+    knowledge = models.CharField(max_length=24, default="PREPARED")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(generation__gte=models.F("applied_generation"),
+            knowledge__in=["PREPARED", "UNKNOWN", "PENDING", "REVIEW", "CAPTURE_OBSERVED", "CLOSED_UNPAID"]), name="pay_provider_attempt_shape")]
+
+
+class ProviderResource(models.Model):
+    attempt = models.ForeignKey(ProviderAttempt, on_delete=models.PROTECT, related_name="resources")
+    provider = models.CharField(max_length=16)
+    mode = models.CharField(max_length=16)
+    receiver = models.CharField(max_length=32)
+    kind = models.CharField(max_length=8)
+    external_id = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(provider="MERCADO_PAGO", mode="SANDBOX", kind__in=["ORDER", "PAYMENT"]), name="pay_provider_resource_shape"),
+            models.UniqueConstraint(fields=["provider", "mode", "receiver", "kind", "external_id"], name="pay_provider_resource_unique"),
+            models.UniqueConstraint(fields=["attempt"], condition=models.Q(kind="ORDER"), name="pay_provider_order_per_attempt")]
+
+
+class ProviderObservation(models.Model):
+    """Normalized, non-authoritative B evidence; no raw provider body or PII."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    attempt = models.ForeignKey(ProviderAttempt, on_delete=models.PROTECT, related_name="observations")
+    generation = models.PositiveBigIntegerField()
+    result = models.CharField(max_length=24)
+    snapshot = models.JSONField()
+    applied_to_knowledge = models.BooleanField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["attempt", "generation"], name="pay_provider_observation_generation")]

@@ -70,8 +70,10 @@ class WebPolicyPersistenceTests(TransactionTestCase):
 class WebPolicyMigrationTests(TransactionTestCase):
     def test_real_pre_migration_order_retains_its_original_unpaid_terms(self):
         previous = [("orders", "0006_funding_identity_guard")]
-        current = [("orders", "0007_web_payment_creation_guard")]
         executor = MigrationExecutor(connection)
+        # Restore the whole pre-test graph, including additive provider terms.
+        # A fixed old leaf leaves later tests running against a partial schema.
+        current = executor.loader.graph.leaf_nodes()
         executor.migrate(previous)
         try:
             _, _, _, variants, _ = prepare_storefront(prefix="FIC-LEGACY-POLICY")

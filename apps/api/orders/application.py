@@ -177,7 +177,7 @@ def _make_quote(principal, actor, operation_id, payload, *, customer_owner=None)
     return _quote_snapshot(quote)
 
 
-def _create(principal, actor, operation_id, payload, *, customer_owner=None):
+def _create(principal, actor, operation_id, payload, *, customer_owner=None, payment_terms=None):
     capability = Capability.WEB_CREATE if customer_owner is not None else Capability.ORDERS_CREATE
     channel = 'ISOLATED_STOREFRONT' if customer_owner is not None else 'INTERNAL_OPERATOR'
     quote = OrderQuote.objects.select_for_update().filter(pk=uuid(payload['quote_id']), actor_id=actor.actor_id, guest_owner_id=customer_owner, channel=channel).first()
@@ -221,6 +221,17 @@ def _create(principal, actor, operation_id, payload, *, customer_owner=None):
     if customer_owner is not None:
         from .web_policy import WEB_POLICY
         details['payment_policy'] = WEB_POLICY
+        if payment_terms is not None:
+            from .web_policy import ExternalPaymentTerms as TypedTerms
+            from .models import ExternalPaymentTerms
+            if type(payment_terms) is not TypedTerms:
+                raise OrderValidationError("Typed server-only provider terms required")
+            context = payment_terms.snapshot()
+            ExternalPaymentTerms.objects.create(order=order, context=context,
+                context_sha256=hashlib.sha256(json.dumps(context, sort_keys=True, separators=(',', ':')).encode()).hexdigest())
+            details.update(payment_policy=payment_terms.policy, provider_terms=context)
+    elif payment_terms is not None:
+        raise OrderValidationError("External fake terms require a new guest order")
     _event(actor, operation_id, quote, 'orders.created', order=order, details=details)
     return _snapshot(principal, order, capability)
 

@@ -8,9 +8,10 @@ from uuid import UUID
 
 MAX_MONEY = Decimal("999999999999.99")
 SCENARIOS = ("APPROVE", "REJECT", "PENDING", "LOST", "INTERRUPTED")
-ACTIONS = ("intent", "attempt", "refund", "dispatch", "recover", "notify", "advance", "reconcile")
+ACTIONS = ("intent", "attempt", "refund", "dispatch", "recover", "notify", "advance", "reconcile", "provider_prepare")
 EVENTS = ("intent.created", "attempt.created", "dispatch.claimed", "dispatch.unknown",
-          "evidence.received", "evidence.applied", "refund.requested", "reconciliation.recorded")
+          "evidence.received", "evidence.applied", "refund.requested", "reconciliation.recorded",
+          "provider.bound", "provider.prepared", "provider.result", "provider.observed")
 
 
 class PaymentValidationError(ValueError):

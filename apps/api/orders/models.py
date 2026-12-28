@@ -131,7 +131,15 @@ class OrderFunding(models.Model):
     """Orders-owned payment requirement; absent means legacy fictional unpaid flow."""
     order = models.OneToOneField(Order, on_delete=models.PROTECT, primary_key=True)
     intent_id = models.UUIDField(unique=True)
+    provider_binding_id = models.UUIDField(null=True)
     state = models.CharField(max_length=16, default="PENDING")
     secured_ars = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(state__in=["PENDING", "COVERED", "BLOCKED", "EXCEPTION"], secured_ars__gte=0, secured_ars__lte="999999999999.99"), name="orders_funding_shape")]
+
+
+class ExternalPaymentTerms(models.Model):
+    order = models.OneToOneField(Order, primary_key=True, on_delete=models.PROTECT, related_name="external_payment_terms")
+    context = models.JSONField()
+    context_sha256 = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
