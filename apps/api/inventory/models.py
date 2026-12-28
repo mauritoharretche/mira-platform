@@ -196,8 +196,22 @@ class ReservationEvent(models.Model):
         constraints = [models.CheckConstraint(condition=models.Q(action__in=[
             "reservation.created", "reservation.allocated", "reservation.released",
             "reservation.expired", "reservation.consumed", "reservation.invalidated",
+            "reservation.paid_committed",
             "stock.classified", "location.eligibility",
         ]), name="inventory_reservation_event_valid")]
+
+
+class PaidReservationCommitment(models.Model):
+    """Seals the original allocations; no fabricated expiry or new stock."""
+    reservation = models.OneToOneField(StockReservation, primary_key=True,
+        on_delete=models.PROTECT, related_name="paid_commitment")
+    binding_id = models.UUIDField(unique=True)
+    evidence_id = models.UUIDField(unique=True)
+    owner_actor_id = models.CharField(max_length=128)
+    executor_actor_id = models.CharField(max_length=128)
+    allocations_sha256 = models.CharField(max_length=64)
+    original_expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 class PhysicalCount(models.Model):

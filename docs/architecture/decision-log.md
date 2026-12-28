@@ -33,6 +33,7 @@
 | [ADR-036](adr/ADR-036-isolated-payments-and-reconciliation.md) | Isolated Payments, durable evidence and reconciliation | Proposed | 2026-12-16 |
 | [ADR-037](adr/ADR-037-storefront-simulated-funding.md) | Full simulated funding for new guest orders | Proposed | 2026-12-18 |
 | [ADR-038](adr/ADR-038-ubuntu-ci-local-darwin.md) | Ubuntu CI and local Apple Silicon verification | Accepted | 2026-12-23 |
+| [ADR-039](adr/ADR-039-mercadopago-provider-foundation.md) | Isolated Mercado Pago provider foundation and paid allocation contracts | Accepted | 2026-12-27 |
 
 See `adr/ADR-TEMPLATE.md` for the required format.
 
@@ -60,3 +61,14 @@ local review. Only the historical remote job set and Darwin verification locatio
 are amended; all other ADR-018 protections remain. Acceptance does not authorize
 publication, Gate B settings changes, merge or deployment. The existing four-check
 execution gates remain in place until the separately approved coordinated transition.
+
+## ADR-039 — isolated provider foundation
+
+Accepted by Mauro Harretche on 2026-12-28 after favorable independent review,
+including PAY03B-R01/PAY03B-R02. Acceptance is limited to local provider contracts,
+fictional REST transport, persistent economic identity, idempotency, uncertain
+recovery, immutable evidence and original-reservation protection in PAY-03B.
+The creation date remains 2026-12-27. The residual race between final local
+validation and a future remote action remains documented. PAY-03C, real financial
+operations, public exposure, publication, deployment and non-test migrations
+require separate authorization.

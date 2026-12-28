@@ -59,6 +59,8 @@ def subject(*, principal, order_id, capability):
         raise transaction.TransactionManagementError("Caller transaction required")
     lock_inventory()
     order = _payment_order(principal, actor, order_id, capability)
+    if hasattr(order, "external_payment_terms"):
+        raise OrderConflictError("External terms cannot use simulated payment subject")
     # Preserve the established Catalog -> Inventory row lock direction.
     commercial = application._commercial_current(principal, order, capability)
     reservation = application._reservation(principal, order, capability)
@@ -108,6 +110,8 @@ def update_funding(*, principal, order_id, intent_id, state, secured_ars, event_
 
 
 def require_coverage(order):
+    if hasattr(order, "external_payment_terms"):
+        raise OrderConflictError("External payment fulfillment is not activated in PAY-03B")
     requirement = OrderFunding.objects.select_for_update().filter(order=order).first()
     web_required = requires_web_payment(order)
     check_coverage(web_required, order.total_ars, requirement)

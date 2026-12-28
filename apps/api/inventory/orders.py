@@ -9,7 +9,7 @@ from identity.contracts import AccessDenied, Capability
 from .contracts import StockConflictError, InventoryValidationError
 from .locking import inventory_transaction, lock_inventory
 from .pos_safety import require_test_sale_context, isolated_sale as isolated_inventory
-from .reservations import _availability, _create_reservation, _eligible, _find, _transition_reservation
+from .reservations import _availability, _create_reservation, _eligible, _find, _transition_reservation, _paid
 
 _READERS = frozenset((Capability.WEB_PAY, Capability.PAY_READ, Capability.PAY_MANAGE, Capability.PAY_SIMULATE, Capability.PAY_REFUND, Capability.PAY_RECONCILE, Capability.ORDERS_READ, Capability.ORDERS_PREPARE, Capability.ORDERS_READY,
     Capability.ORDERS_FULFILL, Capability.ORDERS_CANCEL, Capability.ORDERS_RECONCILE, Capability.ORDERS_CREATE, Capability.WEB_READ, Capability.WEB_CREATE,
@@ -65,7 +65,7 @@ def _state(reservation):
     allocations = list(reservation.allocations.select_related("balance__lot", "balance__location").order_by("id"))
     effective = reservation.state
     if effective == "ACTIVE":
-        if reservation.expires_at <= now:
+        if reservation.expires_at <= now and not _paid(reservation):
             effective = "EXPIRED"
         elif not allocations or any(not _eligible(a.balance, now) or a.balance.quantity < a.quantity for a in allocations):
             effective = "INVALIDATED"

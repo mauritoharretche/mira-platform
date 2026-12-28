@@ -63,11 +63,13 @@ def _prior(operation_id, actor, action, digest):
 
 
 @inventory_transaction
-def _execute(*, principal, actor, action, operation_id, request, owner, guest, limited):
+def _execute(*, principal, actor, action, operation_id, request, owner, guest, limited, payment_terms=None):
     # Refresh authority after any wait on the shared Inventory gate.
     require_capability(principal=principal, capability=(GUEST_ACTIONS if guest else STAFF_ACTIONS)[action])
-    digest = hashlib.sha256(json.dumps({'actor_id': actor.actor_id, 'channel': CHANNEL, 'action': action.value,
-        'payload': request}, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode()).hexdigest()
+    identity = {'actor_id': actor.actor_id, 'channel': CHANNEL, 'action': action.value, 'payload': request}
+    if payment_terms is not None:
+        identity['server_provider_terms'] = payment_terms.snapshot()
+    digest = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode()).hexdigest()
     prior = _prior(operation_id, actor, action, digest)
     if prior:
         return _receipt(prior, guest=guest)
@@ -87,7 +89,7 @@ def _execute(*, principal, actor, action, operation_id, request, owner, guest, l
                     active = Order.objects.filter(channel=CHANNEL, state__in=['RESERVED', 'PREPARING', 'READY'], reservation_expires_at__gt=timezone.now())
                     if active.count() >= 20 or active.filter(guest_owner=owner).count() >= 2:
                         raise GuestLimited('Bounded pilot reservation capacity reached')
-                    result = engine._create(principal, actor, operation_id, request, customer_owner=owner.pk)
+                    result = engine._create(principal, actor, operation_id, request, customer_owner=owner.pk, payment_terms=payment_terms)
             else:
                 order = engine._owned_order(actor, request['order_id'], lock=True, customer_staff=True)
                 owner = order.guest_owner
@@ -106,7 +108,13 @@ def _execute(*, principal, actor, action, operation_id, request, owner, guest, l
 
 
 @isolated_storefront
-def execute(*, principal, action, operation_id, payload):
+def execute(*, principal, action, operation_id, payload, payment_terms=None):
+    # INTERNAL typed argument only: HTTP payload normalization never accepts it.
+    if payment_terms is not None:
+        from .web_policy import ExternalPaymentTerms
+        if (type(payment_terms) is not ExternalPaymentTerms or action is not OrderAction.CREATE
+                or not isinstance(principal, GuestCredential)):
+            raise OrderValidationError('External terms are only for internal fake guest creation')
     guest = isinstance(principal, GuestCredential)
     capability = (GUEST_ACTIONS if guest else STAFF_ACTIONS).get(action)
     if capability is None:
@@ -123,7 +131,7 @@ def execute(*, principal, action, operation_id, payload):
         except GuestLimited:
             limited = True
     return _execute(principal=principal, actor=actor, action=action, operation_id=operation_id,
-                    request=request, owner=owner, guest=guest, limited=limited)
+                    request=request, owner=owner, guest=guest, limited=limited, payment_terms=payment_terms)
 
 
 @isolated_storefront

@@ -3,6 +3,7 @@ from enum import Enum
 
 
 class Capability(Enum):
+    PAY_PROVIDER = "payments.manage_provider"
     PAY_READ = "payments.read_payment"
     PAY_MANAGE = "payments.manage_payment"
     PAY_SIMULATE = "payments.simulate_payment"

@@ -3,6 +3,7 @@ from django.contrib.auth import get_user_model
 from .contracts import AccessDenied, ActorContext, AuthenticationRequired, Capability
 
 _REQUIRED_PERMISSIONS = {
+    Capability.PAY_PROVIDER: ("payments.manage_provider",),
     Capability.PAY_READ: ("payments.read_payment",),
     Capability.PAY_MANAGE: ("payments.manage_payment",),
     Capability.PAY_SIMULATE: ("payments.simulate_payment",),

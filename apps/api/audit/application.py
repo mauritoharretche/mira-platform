@@ -33,7 +33,7 @@ def record_reservation_event(*, actor: ActorContext, event_id: UUID, reservation
         raise ValueError("Trusted actor required")
     if not isinstance(event_id, UUID) or (reservation_id is not None and not isinstance(reservation_id, UUID)) or action not in {
         "reservation.created", "reservation.allocated", "reservation.released", "reservation.expired",
-        "reservation.consumed", "reservation.invalidated", "stock.classified", "location.eligibility",
+        "reservation.consumed", "reservation.invalidated", "reservation.paid_committed", "stock.classified", "location.eligibility",
     }:
         raise ValueError("Invalid reservation attribution")
     return ReservationAuditEntry.objects.using("default").create(
@@ -397,7 +397,7 @@ def record_storefront_revision(*, actor, revision_id, product_id, version):
 
 def record_payment_event(*, actor, event_id, intent_id, action):
     from .models import PaymentAuditEntry
-    allowed = {"intent.created", "attempt.created", "dispatch.claimed", "dispatch.unknown", "evidence.received", "evidence.applied", "refund.requested", "reconciliation.recorded"}
+    allowed = {"intent.created", "attempt.created", "dispatch.claimed", "dispatch.unknown", "evidence.received", "evidence.applied", "refund.requested", "reconciliation.recorded", "provider.bound", "provider.prepared", "provider.result", "provider.observed"}
     if not transaction.get_connection("default").in_atomic_block:
         raise TransactionManagementError("Payment Audit requires caller transaction")
     if not isinstance(actor, ActorContext) or not actor.actor_id or len(actor.actor_id)>128 or any(not isinstance(v,UUID) for v in (event_id,intent_id)) or action not in allowed:

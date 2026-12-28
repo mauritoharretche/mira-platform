@@ -40,6 +40,8 @@ def _owned(actor, intent_id):
     intent = PaymentIntent.objects.filter(pk=intent_id, actor_id=actor.actor_id).first()
     if intent is None:
         raise PaymentNotFoundError("Payment intent not observed or not owned")
+    if hasattr(intent, "provider_binding"):
+        raise PaymentConflictError("External intents cannot use simulator commands")
     return intent
 
 
@@ -55,6 +57,8 @@ def _command(actor, command_id):
     command = PaymentCommand.objects.select_related("intent").filter(pk=command_id, intent__actor_id=actor.actor_id).first()
     if command is None:
         raise PaymentNotFoundError("Payment command not observed or not owned")
+    if command.provider != "SIMULATOR":
+        raise PaymentConflictError("External commands cannot use simulator dispatch")
     return command
 
 
