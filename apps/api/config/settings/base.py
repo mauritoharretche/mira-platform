@@ -1,6 +1,11 @@
 import os
 from pathlib import Path
 
+# PAY-03C is never an operational ingress. Tests must explicitly supply a
+# fictional context; no environment variable enables provider connectivity.
+PAYMENT_WEBHOOK_TEST_ENABLED = False
+PAYMENT_WEBHOOK_TEST_CONTEXT = None
+
 from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parents[2]

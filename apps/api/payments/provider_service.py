@@ -1,8 +1,8 @@
-"""Durable fake-provider preparation/claim/lookup, not PAY-03C reconciliation.
+"""Fictional provider preparation/claim and authorized read facade.
 
-The existing PaymentCommand is the economic command. ProviderAttempt holds its
-immutable REST identity; observations update knowledge, never balances/coverage.
-No provider call is made while a database transaction or Inventory gate is held.
+The existing PaymentCommand remains the economic identity. Authorized GETs
+share C's durable journal and negative quarantine, without positive funding
+from legacy lookup. No transaction/Inventory gate spans provider I/O.
 """
 from datetime import timedelta
 from uuid import UUID, uuid4, uuid5
@@ -41,15 +41,32 @@ def _terms(binding):
 def _observed_money(binding):
     # A mutable latest-read projection cannot erase a possibly paid resource.
     # Include stale observations too: read ordering is not proof of no charge.
-    return ProviderObservation.objects.filter(attempt__binding=binding,
+    from .models import ProviderFetch
+    return (ProviderObservation.objects.filter(attempt__binding=binding,
         snapshot__observation__paid_ars__isnull=False).exclude(
         snapshot__observation__paid_ars="0.00").exists()
+        or ProviderFetch.objects.filter(attempt__binding=binding,
+            snapshot__observation__paid_ars__isnull=False).exclude(snapshot__observation__paid_ars="0.00").exists())
 
 
 def _unresolved_resource_conflict(binding):
     # B has no authority to clear quarantined identity evidence through GET.
-    return ProviderObservation.objects.filter(attempt__binding=binding,
+    from django.db.models import Q
+    from .models import ProviderApplication
+    from .provider_reconciliation import historical_capture_contradiction
+    return (ProviderObservation.objects.filter(attempt__binding=binding,
         snapshot__resource_identity_conflict=True).exists()
+        or historical_capture_contradiction(binding)
+        or ProviderApplication.objects.filter(kind="EXCEPTION").exclude(reason="STALE_WORKER_EVIDENCE").filter(
+            Q(intent=binding.intent)|Q(receipt__resource_id__in=ProviderResource.objects.filter(
+                attempt__binding=binding,kind="ORDER").values("external_id"),
+                receipt__provider=binding.provider,receipt__mode=binding.mode,
+                receipt__receiver=binding.receiver,receipt__application=binding.application)).exists())
+
+
+def _reconciliation_pending(binding):
+    from .models import ProviderJob
+    return ProviderJob.objects.filter(attempt__binding=binding,state__in=["CLAIMED","REVIEW"]).exists()
 
 
 def _context(attempt):
@@ -95,6 +112,7 @@ def prepare(*, principal, operation_id, order_id, terms):
                 or existing.commands.exclude(state="REJECTED").exists()
                 or _observed_money(binding)
                 or _unresolved_resource_conflict(binding)
+                or _reconciliation_pending(binding)
                 or existing.commands.count() >= 100):
             raise PaymentConflictError("Previous attempt is not demonstrably closed unpaid")
     else:
@@ -159,6 +177,7 @@ def _latest_send(attempt):
 
 def _safe_prior_attempts(attempt):
     if (_observed_money(attempt.binding) or _unresolved_resource_conflict(attempt.binding)
+            or _reconciliation_pending(attempt.binding)
             or attempt.binding.attempts.exclude(pk=attempt.pk).exclude(knowledge="CLOSED_UNPAID").exists()):
         raise PaymentConflictError("Previous economic evidence requires review before any provider send")
 
@@ -215,23 +234,10 @@ def dispatch(*, principal, command_id, port):
 
 @isolated_orders
 def lookup(*, principal, command_id, port):
-    _before_io(); _authorize(principal)
-    if type(port) is not MercadoPagoOrders:
-        raise PaymentValidationError("Only the fake Checkout Pro adapter is enabled")
-    with transaction.atomic():
-        attempt = _attempt(command_id, lock=True)
-        if attempt.command.state == "QUEUED":
-            raise PaymentConflictError("An unsent command has no provider observation")
-        if _context(attempt).terms != port.transport.terms:
-            raise PaymentConflictError("Transport account differs from frozen binding")
-        attempt.generation += 1
-        attempt.save(update_fields=["generation"])
-        generation = attempt.generation
-        resource = attempt.resources.filter(kind="ORDER").first()
-        context = _context(attempt)
-    result = port.lookup(context, resource.external_id if resource else None)
-    _record(command_id, generation, result.outcome.value, result.observation, result.reason)
-    return result
+    # Every authorized GET shares C's durable journal and negative authority.
+    # Legacy lookup remains observation-only; it cannot create capture proof.
+    from .provider_reconciliation import authorized_lookup
+    return authorized_lookup(principal=principal,command_id=command_id,port=port)
 
 
 def _record(command_id, generation, outcome, observation, reason):
@@ -298,7 +304,7 @@ def _record(command_id, generation, outcome, observation, reason):
             attempt.knowledge, attempt.applied_generation = state, generation
             attempt.save(update_fields=["knowledge", "applied_generation"])
             command = PaymentCommand.objects.select_for_update().get(pk=attempt.pk)
-            if command.state != "REJECTED":
+            if command.state not in {"REJECTED", "CAPTURED"}:
                 command.state = "REJECTED" if state == "CLOSED_UNPAID" else "UNKNOWN" if state in {"UNKNOWN", "REVIEW"} else "PENDING"
                 command.revision = max(command.revision + 1, generation)
                 command.save(update_fields=["state", "revision"])

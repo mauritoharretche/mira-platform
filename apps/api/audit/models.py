@@ -406,3 +406,16 @@ class PaymentAuditEntry(models.Model):
     occurred_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(action__in=["intent.created", "attempt.created", "dispatch.claimed", "dispatch.unknown", "evidence.received", "evidence.applied", "refund.requested", "reconciliation.recorded", "provider.bound", "provider.prepared", "provider.result", "provider.observed"]), name="audit_payment_action")]
+
+
+class ProviderIntakeAuditEntry(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    event_id = models.UUIDField(unique=True)
+    receipt_id = models.UUIDField()
+    actor_id = models.CharField(max_length=128)
+    action = models.CharField(max_length=32)
+    evidence_sha256 = models.CharField(max_length=64)
+    occurred_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(action__in=["provider.received", "provider.conflict", "provider.fetched", "provider.exception"]), name="audit_provider_intake_action")]

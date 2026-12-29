@@ -87,3 +87,49 @@ def attach_pending(*, principal, intent_id, event_id):
         "orders.funding_required", order=order, details={"intent_id": str(intent_id),
         "provider_binding_id": str(principal.binding_id), "state": "PENDING", "secured_ars": "0.00",
         "provenance": "FICTIONAL_REST_V1", "initiator_actor_id": order.actor_id})
+
+
+@isolated_orders
+def apply_reconciled_capture(*, principal, intent_id, event_id, evidence_id):
+    """Only this owner can project fictional provider coverage; DB proof-gated."""
+    order, _, actor = _subject(principal)
+    if any(not isinstance(value, UUID) for value in (intent_id,event_id,evidence_id)):
+        raise OrderConflictError("Typed reconciled capture identities required")
+    current = OrderFunding.objects.select_for_update().get(order=order)
+    if current.intent_id != intent_id or current.provider_binding_id != principal.binding_id:
+        raise OrderConflictError("Reconciliation funding identity mismatch")
+    if current.state != "PENDING" or current.secured_ars != 0 or order.state in TERMINAL:
+        raise OrderConflictError("Funding cannot be silently restored or replaced")
+    # Existing Inventory contract seals only the original still-eligible allocation.
+    commitment = paid.commit_paid_allocation(principal=principal,
+        reservation_id=order.reservation_id, evidence_id=evidence_id)
+    current.state, current.secured_ars = "COVERED", order.total_ars
+    current.save(update_fields=["state","secured_ars"])
+    order.version += 1
+    order.save(update_fields=["version","updated_at"])
+    application._event(actor,uuid5(event_id,"orders.external.covered"),order.quote,
+        "orders.funding_updated",order=order,details={"intent_id":str(intent_id),
+        "provider_binding_id":str(principal.binding_id),"state":"COVERED",
+        "secured_ars":format(order.total_ars,".2f"),"evidence_id":str(evidence_id),
+        "provenance":"FICTIONAL_RECONCILED_GET","initiator_actor_id":order.actor_id})
+    return commitment
+
+
+@isolated_orders
+def block_reconciled_funding(*, principal, intent_id, event_id):
+    """Retain secured-money history while marking a contradiction for review."""
+    order,_,actor=_subject(principal)
+    if any(not isinstance(v,UUID) for v in (intent_id,event_id)):
+        raise OrderConflictError("Typed contradiction identity required")
+    current=OrderFunding.objects.select_for_update().get(order=order)
+    if current.intent_id!=intent_id or current.provider_binding_id!=principal.binding_id:
+        raise OrderConflictError("Funding scope differs")
+    if current.state=="BLOCKED":return
+    if current.state!="COVERED" or current.secured_ars!=order.total_ars:
+        raise OrderConflictError("No reconciled coverage to quarantine")
+    current.state="BLOCKED";current.save(update_fields=["state"])
+    order.version+=1;order.save(update_fields=["version","updated_at"])
+    application._event(actor,uuid5(event_id,"orders.external.blocked"),order.quote,
+        "orders.funding_updated",order=order,details={"intent_id":str(intent_id),
+        "state":"BLOCKED","secured_ars":format(current.secured_ars,".2f"),
+        "provenance":"FICTIONAL_RECONCILIATION_EXCEPTION","initiator_actor_id":order.actor_id})
