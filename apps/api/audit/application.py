@@ -403,3 +403,23 @@ def record_payment_event(*, actor, event_id, intent_id, action):
     if not isinstance(actor, ActorContext) or not actor.actor_id or len(actor.actor_id)>128 or any(not isinstance(v,UUID) for v in (event_id,intent_id)) or action not in allowed:
         raise ValueError("Trusted typed payment attribution required")
     return PaymentAuditEntry.objects.create(actor_id=actor.actor_id,event_id=event_id,intent_id=intent_id,action=action).pk
+
+
+def record_provider_intake(*, actor, event_id, receipt_id, action, evidence_sha256):
+    from .models import ProviderIntakeAuditEntry
+    import re
+    if (not transaction.get_connection("default").in_atomic_block or not isinstance(actor, ActorContext)
+            or any(not isinstance(value, UUID) for value in (event_id, receipt_id))
+            or action not in {"provider.received", "provider.conflict", "provider.fetched", "provider.exception"}
+            or not isinstance(evidence_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", evidence_sha256)):
+        raise ValueError("Typed provider intake attribution required")
+    return ProviderIntakeAuditEntry.objects.create(actor_id=actor.actor_id, event_id=event_id,
+        receipt_id=receipt_id, action=action, evidence_sha256=evidence_sha256).pk
+
+
+def provider_receipt_authenticated(*,receipt_id,actor,evidence_sha256):
+    from .models import ProviderIntakeAuditEntry
+    if not isinstance(receipt_id,UUID) or not isinstance(actor,ActorContext):
+        raise ValueError("Typed internal receipt attribution required")
+    return ProviderIntakeAuditEntry.objects.filter(receipt_id=receipt_id,event_id=receipt_id,
+        actor_id=actor.actor_id,action="provider.received",evidence_sha256=evidence_sha256).exists()

@@ -234,3 +234,50 @@ class MercadoPagoOrders:
             return LookupResult(LookupOutcome.OBSERVED, observation)
         except (TimeoutError, ConnectionError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
             return LookupResult(LookupOutcome.UNAVAILABLE, reason="UNVERIFIED_LOOKUP_RESPONSE")
+
+    def discover(self, terms, resource_id):
+        """One configured-account fake GET, returning only a correlation hint.
+
+        Payload is transient/bounded and hidden from repr; only normalize() with
+        an exact persisted CheckoutContext may interpret it economically.
+        """
+        from orders.web_policy import ExternalPaymentTerms
+        from .fake import FakeRestTransport
+        from .contracts import ResourceProbe
+        if type(self.transport) is not FakeRestTransport or type(terms) is not ExternalPaymentTerms or terms!=self.transport.terms:
+            raise PaymentValidationError('Explicit fictional discovery scope required')
+        resource_id=provider_id(resource_id)
+        try:
+            response=self.transport.send(RestRequest('GET','/v1/orders/'+resource_id))
+            if response.status==404:
+                return ResourceProbe(LookupOutcome.NOT_OBSERVED,terms,resource_id,reason='RESOURCE_NOT_OBSERVED')
+            if response.status!=200:
+                return ResourceProbe(LookupOutcome.UNAVAILABLE,terms,resource_id,reason='READ_UNAVAILABLE')
+            value=decode(response.body)
+            if (not isinstance(value,dict) or value.get('id')!=resource_id or value.get('type')!='online'
+                    or value.get('user_id')!=terms.receiver or value.get('currency')!='ARS'
+                    or value.get('country_code')!='ARG' or value.get('processing_mode')!='manual'
+                    or value.get('capture_mode')!='automatic_async'
+                    or not isinstance(value.get('integration_data'),dict)
+                    or value['integration_data'].get('application_id')!=terms.application
+                    or ('live_mode' in value and value['live_mode'] is not False)):
+                raise PaymentValidationError('Discovery scope differs')
+            reference=provider_id(value.get('external_reference'))
+            return ResourceProbe(LookupOutcome.OBSERVED,terms,resource_id,reference,response.body)
+        except (TimeoutError,ConnectionError):
+            return ResourceProbe(LookupOutcome.UNAVAILABLE,terms,resource_id,reason='READ_UNAVAILABLE')
+        except (ValueError,TypeError,KeyError,OverflowError,RecursionError):
+            return ResourceProbe(LookupOutcome.UNAVAILABLE,terms,resource_id,reason='UNVERIFIED_DISCOVERY_RESPONSE')
+
+    def verify_discovery(self, probe, context):
+        from .contracts import ResourceProbe
+        self._context(context)
+        if type(probe) is not ResourceProbe or probe.terms!=context.terms or probe.reference!=context.reference:
+            raise PaymentValidationError('Discovery is not an exact persisted context')
+        try:
+            observation=normalize(decode(probe.payload),context)
+            if observation['resource_id']!=probe.resource_id:
+                raise PaymentValidationError('Discovery resource differs')
+            return LookupResult(LookupOutcome.OBSERVED,observation)
+        except (ValueError,TypeError,KeyError,OverflowError,RecursionError):
+            return LookupResult(LookupOutcome.UNAVAILABLE,reason='UNVERIFIED_DISCOVERY_RESPONSE')

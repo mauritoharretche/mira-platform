@@ -34,6 +34,7 @@
 | [ADR-037](adr/ADR-037-storefront-simulated-funding.md) | Full simulated funding for new guest orders | Proposed | 2026-12-18 |
 | [ADR-038](adr/ADR-038-ubuntu-ci-local-darwin.md) | Ubuntu CI and local Apple Silicon verification | Accepted | 2026-12-23 |
 | [ADR-039](adr/ADR-039-mercadopago-provider-foundation.md) | Isolated Mercado Pago provider foundation and paid allocation contracts | Accepted | 2026-12-27 |
+| [ADR-040](adr/ADR-040-durable-fictional-provider-reconciliation.md) | Durable fictional notification intake and provider reconciliation | Accepted | 2026-12-28 |
 
 See `adr/ADR-TEMPLATE.md` for the required format.
 
@@ -72,3 +73,15 @@ The creation date remains 2026-12-27. The residual race between final local
 validation and a future remote action remains documented. PAY-03C, real financial
 operations, public exposure, publication, deployment and non-test migrations
 require separate authorization.
+
+## ADR-040 — durable fictional intake and reconciliation
+
+Accepted by Mauro Harretche on 2026-12-29 after favorable final independent
+review of PAY-03C, R01/R02 and their recovery edge cases. The creation date remains
+2026-12-28. Acceptance covers local fictional authenticated durable intake,
+deduplication, PostgreSQL jobs/leases/fencing, fake GET recovery, atomic local
+reconciliation, immutable evidence, quarantine, Audit recovery and protection of
+original reservations. Real provider compatibility remains NOT VERIFIED; the
+local/remote race, explicit conflict resolution and pending commercial policies
+remain documented. No new E2E run is claimed. Acceptance does not authorize
+operational activation, PAY-03D, publication, deployment or non-test migrations.

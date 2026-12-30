@@ -1,6 +1,7 @@
 """Payment-owned records. Historic facts have database immutability guards."""
 import uuid
 from django.db import models
+from django.utils import timezone
 from .contracts import ACTIONS, EVENTS, SCENARIOS
 
 
@@ -62,7 +63,7 @@ class PaymentCommand(models.Model):
                 state__in=["QUEUED", "DISPATCHING", "UNKNOWN", "PENDING", "CAPTURED", "REFUNDED", "REJECTED"]) & (
                 models.Q(provider="SIMULATOR", scenario__in=SCENARIOS)
                 | models.Q(provider="MERCADO_PAGO", scenario="", kind="CHARGE",
-                    state__in=["QUEUED", "DISPATCHING", "UNKNOWN", "PENDING", "REJECTED"])), name="pay_command_shape"),
+                    state__in=["QUEUED", "DISPATCHING", "UNKNOWN", "PENDING", "REJECTED", "CAPTURED"])), name="pay_command_shape"),
             models.UniqueConstraint(fields=["intent"], condition=models.Q(kind="CHARGE", state__in=["QUEUED", "DISPATCHING", "UNKNOWN", "PENDING", "CAPTURED"]), name="pay_one_live_charge"),
         ]
 
@@ -179,3 +180,86 @@ class ProviderObservation(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["attempt", "generation"], name="pay_provider_observation_generation")]
+
+
+class ProviderReceipt(models.Model):
+    """Authenticated fictional change signal; never a financial assertion."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    provider = models.CharField(max_length=16, default="MERCADO_PAGO")
+    mode = models.CharField(max_length=16, default="SANDBOX")
+    receiver = models.CharField(max_length=32)
+    application = models.CharField(max_length=32)
+    notification_key = models.CharField(max_length=96)
+    resource_id = models.CharField(max_length=64)
+    reference = models.CharField(max_length=64, blank=True)
+    topic = models.CharField(max_length=32)
+    action = models.CharField(max_length=64)
+    payload_sha256 = models.CharField(max_length=64)
+    delivery_sha256 = models.CharField(max_length=64)
+    signed_at = models.DateTimeField()
+    received_at = models.DateTimeField(auto_now_add=True)
+    profile = models.CharField(max_length=32, default="MP_RAW_SIGNED_FAKE_V1")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["provider", "mode", "receiver", "application", "notification_key"], name="pay_notice_scoped_identity"),
+            models.CheckConstraint(condition=models.Q(provider="MERCADO_PAGO", mode="SANDBOX", profile="MP_RAW_SIGNED_FAKE_V1"), name="pay_notice_fake_context"),
+        ]
+
+
+class ProviderJob(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    receipt = models.OneToOneField(ProviderReceipt, on_delete=models.PROTECT, related_name="job")
+    state = models.CharField(max_length=16, default="READY")
+    fence = models.PositiveBigIntegerField(default=0)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    due_at = models.DateTimeField(default=timezone.now)
+    token = models.UUIDField(null=True)
+    lease_until = models.DateTimeField(null=True)
+    attempt = models.ForeignKey(ProviderAttempt, on_delete=models.PROTECT, null=True)
+    observation_generation = models.PositiveBigIntegerField(null=True)
+    reason = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["state", "due_at"], name="pay_job_ready"), models.Index(fields=["lease_until"], name="pay_job_lease")]
+        constraints = [models.CheckConstraint(condition=models.Q(state__in=["READY", "CLAIMED", "RETRY", "REVIEW", "DONE"], attempts__lte=5), name="pay_job_state_budget"),
+            models.CheckConstraint(condition=(models.Q(state="CLAIMED", token__isnull=False, lease_until__isnull=False) | (~models.Q(state="CLAIMED") & models.Q(token__isnull=True, lease_until__isnull=True))), name="pay_job_lease_shape")]
+
+
+class ProviderFetch(models.Model):
+    """Immutable bounded GET journal committed before business application."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    job = models.ForeignKey(ProviderJob, on_delete=models.PROTECT, null=True)
+    attempt = models.ForeignKey(ProviderAttempt, on_delete=models.PROTECT)
+    fence = models.PositiveBigIntegerField()
+    token = models.UUIDField()
+    generation = models.PositiveBigIntegerField()
+    snapshot = models.JSONField()
+    snapshot_sha256 = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["job", "fence"], name="pay_fetch_claim_unique"),
+            models.CheckConstraint(condition=(models.Q(job__isnull=True, fence=0) | models.Q(job__isnull=False, fence__gte=1)), name="pay_fetch_authority_shape"),
+            models.UniqueConstraint(fields=["attempt", "generation"], name="pay_fetch_generation_unique")]
+
+
+class ProviderApplication(models.Model):
+    """Application proof or durable exception; not a second monetary ledger."""
+    id = models.UUIDField(primary_key=True, editable=False)
+    receipt = models.ForeignKey(ProviderReceipt, on_delete=models.PROTECT)
+    intent = models.ForeignKey(PaymentIntent, on_delete=models.PROTECT, null=True)
+    attempt = models.ForeignKey(ProviderAttempt, on_delete=models.PROTECT, null=True)
+    fetch = models.ForeignKey(ProviderFetch, on_delete=models.PROTECT, null=True)
+    kind = models.CharField(max_length=16)
+    reason = models.CharField(max_length=64)
+    fence = models.PositiveBigIntegerField(default=0)
+    event_id = models.UUIDField(null=True)
+    paid_commitment_id = models.UUIDField(null=True)
+    evidence_sha256 = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(kind__in=["APPLIED", "EXCEPTION"]), name="pay_application_kind"),
+            models.UniqueConstraint(fields=["intent"], condition=models.Q(kind="APPLIED"), name="pay_capture_once_per_intent")]

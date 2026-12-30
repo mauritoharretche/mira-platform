@@ -6,6 +6,7 @@ from pos.http import (FinancialHistoryView, ReturnPreviewView, RegistersView, Ca
 from pos.http import DiscoveryView, QuotesView, QuoteView, SalesView, SaleView, OperationView
 from catalog.http import VariantActiveView
 from django.urls import include, path
+from payments.provider_webhook_http import notification as provider_notification
 
 from catalog.http import ProductVariantsView, CategoriesView, ProductActiveView, ProductCategoryView, ProductCreateView, ProductDetailView, VariantPriceView, VariantPriceHistoryView, VariantMeasurementSpecView, VariantReferenceSearchView
 from identity.http import OperatorLoginView, csrf_token, session_logout, session_status
@@ -20,6 +21,7 @@ from procurement.http import (ConfirmOrderView, OrderView, OrdersView, ReceiptOp
 from inventory.count_http import CountsView, CountView, ObservationView, ReviewCountView, CompleteCountView, LossView, PhysicalOperationView
 
 urlpatterns = [
+    path("api/v1/payments/provider/notifications", provider_notification, name="fictional-provider-notification"),
     path("api/v1/operator/payments/commands", PaymentCommandsView.as_view(), name="operator-payment-command"),
     path("api/v1/operator/payments/orders/<str:order_id>", OrderPaymentView.as_view(), name="operator-order-payment"),
     path("api/v1/operator/payments/operations/<str:operation_id>", PaymentOperationView.as_view(), name="operator-payment-operation"),

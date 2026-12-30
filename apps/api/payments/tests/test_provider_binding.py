@@ -353,5 +353,14 @@ class ResourceConflictReviewTests(TransactionTestCase):
         self.assertEqual(before,(ProviderObservation.objects.count(),PaymentEvent.objects.count(),PaymentAuditEntry.objects.count()))
         self.lookup();row=ProviderObservation.objects.filter(attempt_id=self.f['command']).order_by('-generation').first()
         self.assertTrue(row.snapshot['resource_identity_conflict']);self.assertEqual(row.snapshot['observation']['paid_ars'],value['total_paid_amount'])
-        self.assertEqual(PaymentAuditEntry.objects.count(),before[2]+1)
+        # Both distinct GET generations are now durable, including the one
+        # whose business projection rolled back. Each is audited exactly once.
+        from payments.models import ProviderFetch
+        self.assertEqual(ProviderFetch.objects.filter(attempt_id=self.f['command'],job__isnull=True).count(),2)
+        self.assertEqual(PaymentAuditEntry.objects.count(),before[2]+2)
+        self.assertEqual(ProviderObservation.objects.filter(attempt_id=self.f['command']).count(),before[0]+2)
+        counts=(ProviderObservation.objects.count(),PaymentAuditEntry.objects.count())
+        from payments import provider_reconciliation
+        with transaction.atomic():provider_reconciliation._journal_observations(ProviderAttempt.objects.get(pk=self.f['command']))
+        self.assertEqual(counts,(ProviderObservation.objects.count(),PaymentAuditEntry.objects.count()))
         self.assertEqual(sum(r.method=='POST' for r in self.f['transport'].requests),1)
