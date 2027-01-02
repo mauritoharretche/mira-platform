@@ -22,6 +22,8 @@ from orders.contracts import OrderAction, OrderConflictError, OrderNotFoundError
 from orders.validation import uuid
 from system.http import OperatorAPIView, error_response
 from . import application
+from payments import checkout_contracts as checkout_context, guest_checkout
+from payments.contracts import PaymentConflictError, PaymentValidationError
 
 COOKIE = 'mira_storefront_guest'
 CSRF_COOKIE = 'mira_storefront_csrf'
@@ -90,8 +92,8 @@ class GuestAPIView(APIView):
         if isinstance(error, guests.GuestLimited): return error_response('limited', 429)
         if isinstance(error, (AccessDenied, AuthenticationRequired, PermissionDenied)): return error_response('access_denied', 403)
         if isinstance(error, (VariantNotFoundError, OrderNotFoundError)): return error_response('not_found', 404)
-        if isinstance(error, (OrderConflictError, StockConflictError)): return error_response('conflict', 409)
-        if isinstance(error, (CatalogValidationError, OrderValidationError, InventoryValidationError, ValueError, TypeError)):
+        if isinstance(error, (OrderConflictError, StockConflictError, PaymentConflictError)): return error_response('conflict', 409)
+        if isinstance(error, (CatalogValidationError, OrderValidationError, InventoryValidationError, PaymentValidationError, ValueError, TypeError)):
             return error_response('validation_error', 400)
         return super().handle_exception(error)
 
@@ -110,13 +112,13 @@ class SessionView(GuestAPIView):
     def get(self, request):
         _query(request)
         owner = guests.guest_owner(principal=_principal(request))
-        return Response({'owner_id': str(owner.pk), 'expires_at': owner.expires_at.isoformat(), 'channel': customer.CHANNEL})
+        return Response({'owner_id': str(owner.pk), 'expires_at': owner.expires_at.isoformat(), 'channel': customer.CHANNEL, 'provider_checkout_enabled': settings.STOREFRONT_PROVIDER_CHECKOUT_ENABLED is True})
 
     def post(self, request):
         _query(request)
         if request.data != {}: raise OrderValidationError('Empty session request required')
         credential, owner = guests.create_guest(source=request.META['REMOTE_ADDR'])
-        response = Response({'owner_id': str(owner.pk), 'expires_at': owner.expires_at.isoformat(), 'channel': customer.CHANNEL})
+        response = Response({'owner_id': str(owner.pk), 'expires_at': owner.expires_at.isoformat(), 'channel': customer.CHANNEL, 'provider_checkout_enabled': settings.STOREFRONT_PROVIDER_CHECKOUT_ENABLED is True})
         _cookie(response, COOKIE, credential.token, age=guests.GUEST_SECONDS)
         return response
 
@@ -126,7 +128,7 @@ class RotateView(GuestAPIView):
         _query(request)
         if request.data != {}: raise OrderValidationError('Empty rotation request required')
         credential, owner = guests.rotate_guest(principal=_principal(request))
-        response = Response({'owner_id': str(owner.pk), 'expires_at': owner.expires_at.isoformat(), 'channel': customer.CHANNEL})
+        response = Response({'owner_id': str(owner.pk), 'expires_at': owner.expires_at.isoformat(), 'channel': customer.CHANNEL, 'provider_checkout_enabled': settings.STOREFRONT_PROVIDER_CHECKOUT_ENABLED is True})
         _cookie(response, COOKIE, credential.token, age=max(1, int((owner.expires_at-guests.timezone.now()).total_seconds())))
         return response
 
@@ -279,3 +281,30 @@ class GuestPaymentView(GuestAPIView):
             return error_response('conflict', 409)
         except PaymentNotFoundError:
             return error_response('not_found', 404)
+
+
+class CheckoutOrdersView(GuestAPIView):
+    def post(self, request):
+        checkout_context.require_enabled()
+        require_capability(principal=_principal(request), capability=Capability.WEB_CREATE)
+        _query(request); operation, payload = _envelope(request)
+        return Response(customer.execute(principal=_principal(request), action=OrderAction.CREATE,
+            operation_id=operation, payload=payload, payment_terms=checkout_context.terms()))
+
+
+class GuestCheckoutView(GuestAPIView):
+    def get(self, request, order_id):
+        _query(request)
+        return Response(guest_checkout.projection(principal=_principal(request), order_id=uuid(order_id)))
+
+    def post(self, request, order_id):
+        _query(request); operation, payload = _envelope(request)
+        expected = checkout_context.request_version(payload)
+        return Response(guest_checkout.start(principal=_principal(request), order_id=uuid(order_id),
+            operation_id=operation, expected_version=expected))
+
+
+class CheckoutOperationView(GuestAPIView):
+    def get(self, request, operation_id):
+        _query(request)
+        return Response(guest_checkout.recover(principal=_principal(request), operation_id=uuid(operation_id)))

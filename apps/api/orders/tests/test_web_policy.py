@@ -43,3 +43,23 @@ class WebPolicyTests(TestCase):
 
     def test_exact_confirmation_accepts(self):
         check_coverage(True, self.total, SimpleNamespace(state="COVERED", secured_ars=self.total))
+
+
+from django.test import TransactionTestCase
+
+
+class GuestCheckoutCompatibilityTests(TransactionTestCase):
+    def test_only_new_typed_orders_receive_explicit_profile(self):
+        from storefront.tests.fixtures import prepare_storefront,guest,quote,create
+        from orders import customer
+        from orders.contracts import OrderAction
+        from orders.web_policy import ExternalPaymentTerms
+        from uuid import uuid4,UUID
+        _,_,_,variants,_=prepare_storefront(prefix='FIC-D-COMPAT')
+        owner=guest();old=create(owner,quote(owner,variants[0],'1','EACH'))
+        self.assertNotIn('payment_profile',old['result'])
+        new=customer.execute(principal=owner,action=OrderAction.CREATE,operation_id=uuid4(),
+            payload={'quote_id':quote(owner,variants[1],'250','G')['id'],'channel':customer.CHANNEL,'method':'PICKUP'},
+            payment_terms=ExternalPaymentTerms('10001','20001'))
+        self.assertEqual(new['result']['payment_profile'],'FICTIONAL_PROVIDER_CHECKOUT_V1')
+        self.assertNotIn('payment_profile',customer.read_order(principal=owner,order_id=UUID(old['result']['id'])))

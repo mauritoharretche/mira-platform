@@ -85,3 +85,14 @@ original reservations. Real provider compatibility remains NOT VERIFIED; the
 local/remote race, explicit conflict resolution and pending commercial policies
 remain documented. No new E2E run is claimed. Acceptance does not authorize
 operational activation, PAY-03D, publication, deployment or non-test migrations.
+
+## ADR-041 — fictional guest checkout and authoritative recovery
+
+Accepted by Mauro Harretche on 2027-01-02 after favorable independent review of
+PAY-03D and B01/B02/R01, followed by his satisfactory manual accessibility
+confirmations recorded as HUMAN VERIFIED. The creation date remains 2026-12-30.
+Acceptance covers only the local, isolated fictional guest checkout and
+authoritative recovery contracts. PAY-02, provider evidence/quarantine, original
+allocations and the documented residual local/remote race remain preserved.
+Publication and merge require separate authorization. No real provider,
+operational activation, deployment or non-test migration is authorized.
