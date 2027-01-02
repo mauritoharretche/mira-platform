@@ -127,3 +127,6 @@ AUTH_PASSWORD_VALIDATORS = [
 # No environment flag activates fictional storefront commerce outside test settings.
 STOREFRONT_TEST_ENABLED = False
 STOREFRONT_PUBLIC_ORIGIN = OPERATOR_PUBLIC_ORIGIN
+
+# PAY-03D is local fictional test-only and independently disabled by default.
+STOREFRONT_PROVIDER_CHECKOUT_ENABLED = False

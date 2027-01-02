@@ -39,6 +39,7 @@ def public_order(value):
     return {key: value[key] for key in ('id', 'quote_id', 'method', 'state', 'effective_state', 'version',
         'currency', 'total_ars', 'designation', 'created_at', 'updated_at', 'notice')} | {
         **({'web_payment': value['web_payment']} if 'web_payment' in value else {}),
+        **({'payment_profile': value['payment_profile']} if 'payment_profile' in value else {}),
         'reservation_expires_at': value['reservation']['expires_at'],
         'lines': [{key: row[key] for key in ('id', 'variant_id', 'quantity', 'unit', 'amount_ars', 'storefront')}
                   for row in value['lines']],
@@ -90,6 +91,8 @@ def _execute(*, principal, actor, action, operation_id, request, owner, guest, l
                     if active.count() >= 20 or active.filter(guest_owner=owner).count() >= 2:
                         raise GuestLimited('Bounded pilot reservation capacity reached')
                     result = engine._create(principal, actor, operation_id, request, customer_owner=owner.pk, payment_terms=payment_terms)
+                    if payment_terms is not None:
+                        result['payment_profile'] = 'FICTIONAL_PROVIDER_CHECKOUT_V1'
             else:
                 order = engine._owned_order(actor, request['order_id'], lock=True, customer_staff=True)
                 owner = order.guest_owner
@@ -165,7 +168,13 @@ def read_order(*, principal, order_id, before_version=None):
     owner = guest_owner(principal=principal) if guest else None
     order = engine._owned_order(actor, str(engine._uuid(order_id)), customer_owner=owner.pk if owner else None, customer_staff=not guest)
     value = engine._snapshot(principal, order, capability, before_version=before_version)
-    return public_order(value) if guest else value
+    if guest:
+        result = public_order(value)
+        # Derive from immutable terms; never relabel historical receipts.
+        if hasattr(order, 'external_payment_terms'):
+            result['payment_profile'] = 'FICTIONAL_PROVIDER_CHECKOUT_V1'
+        return result
+    return value
 
 
 @isolated_storefront

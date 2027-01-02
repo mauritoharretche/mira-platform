@@ -108,3 +108,15 @@ describe('storefront durable operation coordination',()=>{
   expect(readPending()).toBe('uninterpretable');
  });
 });
+
+describe('PAY-03D compatibility and pending provenance',()=>{
+ it('retains V1 and accepts only the explicit V2 provider creation profile',()=>{
+  const payload={quote_id:quoteId,channel,method:'PICKUP'};
+  const base={version:1,ownerId:owner,channel,operationId:variant,action:'create',payload};
+  expect(parsePending(JSON.stringify(base))?.version).toBe(1);
+  const next={...base,version:2,paymentProfile:'FICTIONAL_PROVIDER_CHECKOUT_V1'};
+  expect(parsePending(JSON.stringify(next))?.version).toBe(2);
+  expect(parsePending(JSON.stringify({...next,paymentProfile:'SIMULATOR'}))).toBeNull();
+  expect(parsePending(JSON.stringify({...next,action:'quote'}))).toBeNull();
+ });
+});

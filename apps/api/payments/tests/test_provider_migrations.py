@@ -41,3 +41,20 @@ class ProviderMigrationTests(TransactionTestCase):
                          ('inventory','0006_paid_reservation_commitment'),('audit','0020_provider_and_paid_events')]:
             module=import_module(app+'.migrations.'+name)
             self.assertFalse(any(isinstance(op,migrations.RunPython) for op in module.Migration.operations))
+
+    def test_guest_action_is_supported_without_changing_immutable_history(self):
+        from uuid import uuid4
+        from django.db import transaction,IntegrityError
+        from payments.models import PaymentOperation
+        operation=PaymentOperation.objects.create(operation_id=uuid4(),actor_id='guest:'+str(uuid4()),
+            action='guest_checkout',request_sha256='c'*64,request={},result={})
+        with self.assertRaises(IntegrityError),transaction.atomic():
+            PaymentOperation.objects.filter(pk=operation.pk).update(result={'forged':True})
+        with self.assertRaises(IntegrityError),transaction.atomic():
+            PaymentOperation.objects.create(operation_id=uuid4(),actor_id='fictional',action='unknown',request_sha256='d'*64,request={},result={})
+
+
+    def test_model_state_matches_committed_migration_contract(self):
+        from django.core.management import call_command
+        from io import StringIO
+        call_command('makemigrations',check=True,dry_run=True,stdout=StringIO())

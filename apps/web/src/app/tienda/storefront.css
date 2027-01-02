@@ -160,3 +160,8 @@
 
 /* Real Chrome reserves scrollbar space: retain full 44px quantity targets. */
 @media(max-width:359px){.shop-product-grid {grid-template-columns:minmax(0,1fr);}}
+
+/* PAY-03D: preserve Natural Editorial tokens and safe narrow reflow. */
+.shop-provider-checkout { min-width: 0; padding-block: var(--shop-space-5, 1.5rem); border-block-start: 1px solid var(--shop-border, #d2cbbd); }
+.shop-provider-checkout p, .shop-provider-checkout a { overflow-wrap: anywhere; }
+.shop-provider-checkout .shop-actions { flex-wrap: wrap; }

@@ -68,7 +68,8 @@ _CORE_BROWSER_CASES = {
     "orders.spec.ts": frozenset({"orders-journey"}),
 }
 _WEB_BROWSER_CASES = {'storefront.spec.ts': frozenset({'storefront-purchase', 'storefront-recovery'})}
-_BROWSER_CASES = {**_CORE_BROWSER_CASES, **_WEB_BROWSER_CASES}
+_BROWSER_CASES = {**_CORE_BROWSER_CASES, **_WEB_BROWSER_CASES,
+    'provider-checkout.spec.ts': frozenset({'provider-checkout-journey','provider-checkout-recovery'})}
 _FAILED_RESULT_STATES = frozenset({"failed", "timedOut", "interrupted"})
 _TEST_OUTCOMES = frozenset({"expected", "unexpected", "flaky", "skipped"})
 _GLOBAL_LOGIN_LIMIT = 30
@@ -1269,6 +1270,8 @@ class OperatorBrowserTests(LiveServerTestCase):
         # separately bounded storefront workload under the same native DB owner.
         from .storefront_browser import run_storefront_browser
         run_storefront_browser(self, password=password, frontend_origin=origin)
+        from .provider_checkout_browser import run_provider_checkout_browser
+        run_provider_checkout_browser(self, password=password, frontend_origin=origin)
 
 
     @unittest.skipUnless(os.environ.get('MIRA_RUN_STOREFRONT_BROWSER_TESTS') == '1', 'Targeted storefront workload requires explicit native opt-in')

@@ -11,7 +11,7 @@ from django.db import connection, transaction, IntegrityError
 from django.utils import timezone
 from identity.application import require_capability
 from identity.contracts import Capability, ActorContext
-from identity.integrations import PaymentIntegration, require_payment_integration
+from identity.integrations import PaymentIntegration, require_payment_integration, GuestCheckoutAuthority, require_guest_checkout
 from inventory.locking import inventory_transaction, lock_inventory
 from orders import provider as order_provider
 from orders.safety import isolated_orders
@@ -25,6 +25,12 @@ from .providers.mercadopago import MercadoPagoOrders, checkout_body
 
 
 def _authorize(principal):
+    return require_capability(principal=principal, capability=Capability.PAY_PROVIDER)
+
+
+def _checkout_actor(principal):
+    if type(principal) is GuestCheckoutAuthority:
+        return require_guest_checkout(principal=principal, order_id=principal.order_id)
     return require_capability(principal=principal, capability=Capability.PAY_PROVIDER)
 
 
@@ -83,15 +89,29 @@ def _integration(binding):
 @isolated_orders
 @inventory_transaction
 def prepare(*, principal, operation_id, order_id, terms):
-    actor = _authorize(principal)
+    # Existing public staff contract must not accept a guest delegation.
+    require_capability(principal=principal, capability=Capability.PAY_PROVIDER)
+    return _prepare(principal=principal, operation_id=operation_id, order_id=order_id, terms=terms)
+
+
+@isolated_orders
+@inventory_transaction
+def _prepare(*, principal, operation_id, order_id, terms, action="provider_prepare", expected_version=None):
+    actor = _checkout_actor(principal)
+    if action == "guest_checkout":
+        require_guest_checkout(principal=principal, order_id=order_id)
+    elif action != "provider_prepare" or type(principal) is GuestCheckoutAuthority:
+        raise PaymentValidationError("Closed preparation action required")
     _typed(operation_id); _typed(order_id)
     if type(terms) is not ExternalPaymentTerms:
         raise PaymentValidationError("No default external configuration exists")
     request = {"order_id": str(order_id), "terms": terms.snapshot()}
-    digest = fingerprint({"actor_id": actor.actor_id, "action": "provider_prepare", "payload": request})
+    if action == "guest_checkout":
+        request["expected_version"] = expected_version
+    digest = fingerprint({"actor_id": actor.actor_id, "action": action, "payload": request})
     prior = PaymentOperation.objects.filter(pk=operation_id).first()
     if prior:
-        if prior.actor_id != actor.actor_id or prior.action != "provider_prepare" or prior.request_sha256 != digest:
+        if prior.actor_id != actor.actor_id or prior.action != action or prior.request_sha256 != digest:
             raise PaymentConflictError("Provider operation identity content differs")
         return _receipt(prior)
     existing = PaymentIntent.objects.filter(order_id=order_id).first()
@@ -101,6 +121,8 @@ def prepare(*, principal, operation_id, order_id, terms):
     binding_id = binding.pk if binding else uuid4()
     scope = order_provider.scope_for_order(principal=principal, order_id=order_id, binding_id=binding_id, terms=terms)
     subject = order_provider.subject(principal=scope)
+    if action == "guest_checkout" and (subject["version"] != expected_version or existing):
+        raise PaymentConflictError("Guest checkout requires a fresh first attempt and current version")
     if not subject["eligible"] or (subject["deadline"] - timezone.now()).total_seconds() < 180:
         raise PaymentConflictError("Current original reservation with experimental margin required")
     if binding:
@@ -137,7 +159,7 @@ def prepare(*, principal, operation_id, order_id, terms):
     _event(actor, binding.intent, "provider.prepared", command, {"binding_id": str(binding.pk),
         "request_sha256": attempt.request_sha256, "initiator_actor_id": binding.intent.actor_id})
     row = PaymentOperation.objects.create(operation_id=operation_id, actor_id=actor.actor_id,
-        action="provider_prepare", request_sha256=digest, request=request,
+        action=action, request_sha256=digest, request=request,
         result={"intent_id": str(binding.intent_id), "binding_id": str(binding.pk), "command_id": str(command.pk),
                 "provenance": "FICTIONAL_REST_V1", "financial_outcome": "NOT_CONFIRMED"})
     return _receipt(row)
@@ -196,14 +218,18 @@ def _dispatch_subject(command_id):
 
 @isolated_orders
 def dispatch(*, principal, command_id, port):
-    _before_io(); actor = _authorize(principal)
+    _before_io(); actor = _checkout_actor(principal)
     if type(port) is not MercadoPagoOrders:
         raise PaymentValidationError("Only the fake Checkout Pro adapter is enabled")
     with transaction.atomic():
         lock_inventory()
-        actor = _authorize(principal)  # Refresh authority after waiting on the gate.
+        actor = _checkout_actor(principal)  # Refresh authority after waiting on the gate.
         _dispatch_subject(command_id)
         attempt = _attempt(command_id, lock=True)
+        if type(principal) is GuestCheckoutAuthority:
+            actor = require_guest_checkout(principal=principal, order_id=attempt.binding.intent.order_id)
+            if actor.actor_id != attempt.binding.intent.actor_id:
+                raise PaymentConflictError("Guest command owner differs")
         if _context(attempt).terms != port.transport.terms:
             raise PaymentConflictError("Transport account differs from frozen binding")
         if attempt.command.state != "QUEUED" or attempt.knowledge != "PREPARED":
@@ -221,8 +247,12 @@ def dispatch(*, principal, command_id, port):
     _latest_send(attempt)  # Account for delay after the durable claim, before send.
     with transaction.atomic():
         lock_inventory()
-        _authorize(principal)
+        _checkout_actor(principal)
         current = _dispatch_subject(command_id)
+        if type(principal) is GuestCheckoutAuthority:
+            actor = require_guest_checkout(principal=principal, order_id=current.binding.intent.order_id)
+            if actor.actor_id != current.binding.intent.actor_id:
+                raise PaymentConflictError("Guest command owner differs")
         _latest_send(current)
         _safe_prior_attempts(current)
     # No local transaction/lock spans I/O. Cancellation after this final commit

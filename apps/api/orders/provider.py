@@ -7,7 +7,7 @@ from decimal import Decimal
 from uuid import UUID, uuid5
 
 from django.db import transaction
-from identity.integrations import PaymentIntegration, require_payment_integration
+from identity.integrations import PaymentIntegration, require_payment_integration, GuestCheckoutAuthority, require_guest_checkout
 from identity.application import require_capability
 from identity.contracts import Capability
 from inventory.locking import lock_inventory
@@ -21,13 +21,16 @@ from .web_policy import ExternalPaymentTerms, requires_full_payment
 
 @isolated_orders
 def scope_for_order(*, principal, order_id, binding_id, terms):
-    require_capability(principal=principal, capability=Capability.PAY_PROVIDER)
+    actor = (require_guest_checkout(principal=principal, order_id=order_id)
+             if type(principal) is GuestCheckoutAuthority else
+             require_capability(principal=principal, capability=Capability.PAY_PROVIDER))
     if (type(terms) is not ExternalPaymentTerms or not isinstance(order_id, UUID)
             or not isinstance(binding_id, UUID) or not transaction.get_connection().in_atomic_block):
         raise OrderConflictError("Typed transactional external subject required")
     lock_inventory()
     order = Order.objects.select_for_update(of=("self",)).select_related("external_payment_terms").filter(pk=order_id).first()
-    if order is None or not hasattr(order, "external_payment_terms") or order.external_payment_terms.context != terms.snapshot():
+    if (order is None or (type(principal) is GuestCheckoutAuthority and order.actor_id != actor.actor_id)
+            or not hasattr(order, "external_payment_terms") or order.external_payment_terms.context != terms.snapshot()):
         raise OrderConflictError("Configured receiver does not match immutable order terms")
     return PaymentIntegration(binding_id, order.pk, order.actor_id,
         terms.provider, terms.mode, terms.receiver, terms.application)

@@ -4,7 +4,7 @@ The trusted Payments boundary constructs a scope from persisted, verified bindin
 data after its caller is authorized. A scope is not proof of provider authenticity.
 No general capability checker accepts it; public input must never construct one.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 from uuid import UUID
 
@@ -38,3 +38,19 @@ def require_payment_integration(*, principal, binding_id, order_id, owner_actor_
     if type(principal) is not PaymentIntegration or principal != expected:
         raise AccessDenied("Payment integration scope mismatch")
     return ActorContext(actor_id="integration:mercadopago:" + str(binding_id))
+
+
+@dataclass(frozen=True)
+class GuestCheckoutAuthority:
+    """Internal, single-order delegation; never accepted by capability checkers."""
+    credential: object = field(repr=False)
+    order_id: UUID
+
+
+def require_guest_checkout(*, principal, order_id):
+    from .guests import GuestCredential, authorize_guest
+    from .contracts import Capability
+    if (type(principal) is not GuestCheckoutAuthority or not isinstance(order_id, UUID)
+            or principal.order_id != order_id or type(principal.credential) is not GuestCredential):
+        raise AccessDenied("Guest checkout scope mismatch")
+    return authorize_guest(principal=principal.credential, capability=Capability.WEB_PAY)
